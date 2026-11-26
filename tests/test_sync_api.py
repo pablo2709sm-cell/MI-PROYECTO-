@@ -54,3 +54,27 @@ def test_subir_y_crear_manual(client):
     assert n["estado_efectivo"] == "vencida"  # vence a los DIAS_CREDITO_DEFECTO días
     assert client.patch(f"/api/facturas/{n['id']}", json={"estado": "xx"}).status_code == 422
     assert client.delete(f"/api/facturas/{n['id']}").status_code == 204
+
+
+def test_detraccion_en_resumen(client, folder):
+    from .fixtures import make_pdf_sunat
+
+    (folder / "PDF-DOC-E001-577020111111111.pdf").write_bytes(
+        make_pdf_sunat(numero=5770, subtotal=2067.42, detraccion=293.0))
+    client.post("/api/sync")
+    f = client.get("/api/facturas").json()[0]
+    assert f["a_cobrar"] == 2146.56 and f["estado_lectura"] == "ok"
+    t = client.get("/api/resumen").json()["totales"]["PEN"]
+    assert t["facturado"] == 2439.56 and t["por_cobrar"] == 2146.56 and t["detraccion"] == 293.0
+
+
+def test_migracion_agrega_columnas_nuevas(folder):
+    from sqlalchemy import inspect, text
+
+    from app.db import engine, init_db
+
+    with engine.begin() as c:
+        c.execute(text("ALTER TABLE facturas DROP COLUMN detraccion"))
+    assert "detraccion" not in {x["name"] for x in inspect(engine).get_columns("facturas")}
+    init_db()
+    assert "detraccion" in {x["name"] for x in inspect(engine).get_columns("facturas")}

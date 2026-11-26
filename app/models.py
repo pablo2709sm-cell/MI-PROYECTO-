@@ -30,6 +30,11 @@ class Invoice(Base):
     subtotal: Mapped[float | None] = mapped_column(Float)
     igv: Mapped[float | None] = mapped_column(Float)
     total: Mapped[float | None] = mapped_column(Float)
+    # Detracción (SPOT): parte del total que el cliente deposita en tu cuenta del Banco de la Nación
+    detraccion: Mapped[float | None] = mapped_column(Float)
+    # Monto neto pendiente de pago: lo que el cliente te paga directamente (total - detracción - retención)
+    monto_neto: Mapped[float | None] = mapped_column(Float)
+    orden_compra: Mapped[str | None] = mapped_column(String(60))
     estado: Mapped[str] = mapped_column(String(15), default="pendiente", index=True)
     fecha_pago: Mapped[date | None] = mapped_column(Date)
     notas: Mapped[str | None] = mapped_column(Text)
@@ -47,6 +52,11 @@ class Invoice(Base):
         if self.serie and self.numero:
             return f"{self.serie}-{self.numero}"
         return None
+
+    @property
+    def a_cobrar(self) -> float | None:
+        """Lo que el cliente debe pagarte directamente."""
+        return self.monto_neto if self.monto_neto is not None else self.total
 
     @property
     def estado_efectivo(self) -> str:

@@ -56,8 +56,9 @@ function pintarTabla() {
       <td><b>${esc(f.numero_completo || "(sin número)")}</b><br><small class="muted">${esc(f.tipo)}</small></td>
       <td>${fmtDate(f.fecha_emision)}</td>
       <td>${fmtDate(f.fecha_vencimiento)}</td>
-      <td class="cliente">${esc(f.cliente_nombre || "—")}<small>${esc(f.cliente_ruc || "")}</small></td>
+      <td class="cliente">${esc(f.cliente_nombre || "—")}<small>${esc(f.cliente_ruc || "")}${f.orden_compra ? " · OC " + esc(f.orden_compra) : ""}</small></td>
       <td class="num">${f.tipo === "nota de crédito" ? "−" : ""}${fmtMoney(f.total, f.moneda)}</td>
+      <td class="num">${fmtMoney(f.a_cobrar, f.moneda)}${f.detraccion ? `<br><small class="muted">detr. ${fmtMoney(f.detraccion, f.moneda)}</small>` : ""}</td>
       <td><span class="chip ${f.estado_efectivo}">${f.estado_efectivo}</span>${f.estado_lectura === "revisar" ? '<span class="chip revisar" title="Faltan datos: revisa y completa">revisar</span>' : ""}</td>
       <td>${f.archivos.filter((a) => a.tipo === "pdf").slice(0, 1).map((a) => `<a href="/api/archivos/${a.id}" target="_blank" onclick="event.stopPropagation()">PDF</a>`).join("")}</td>
     </tr>`).join("");
@@ -76,7 +77,7 @@ function pintarResumen(r) {
       <div class="sub">${[...resto, sub].filter(Boolean).join(" · ")}</div></div>`;
   };
   $("#kpis").innerHTML =
-    kpi("Facturado", "facturado", `${r.cantidad} comprobantes`, "", "") +
+    kpi("Facturado", "facturado", `${r.cantidad} comprobantes` + (r.totales.PEN?.detraccion ? ` · detracciones ${fmtMoney(r.totales.PEN.detraccion)}` : ""), "", "") +
     kpi("Cobrado", "cobrado", `${c.pagada || 0} pagadas`, "ok", "pagada") +
     kpi("Por cobrar", "por_cobrar", `${(c.pendiente || 0) + (c.vencida || 0)} pendientes`, "", "pendiente") +
     kpi("Vencido", "vencido", `${c.vencida || 0} vencidas`, c.vencida ? "danger" : "", "vencida") +
@@ -102,7 +103,8 @@ function pintarResumen(r) {
 
 // ------------------------------------------------------------ panel
 const CAMPOS = ["tipo", "estado", "serie", "numero", "fecha_emision", "fecha_vencimiento", "fecha_pago", "moneda",
-  "cliente_nombre", "cliente_ruc", "emisor_ruc", "emisor_nombre", "subtotal", "igv", "total", "notas"];
+  "cliente_nombre", "cliente_ruc", "emisor_ruc", "emisor_nombre", "subtotal", "igv", "total", "detraccion", "monto_neto",
+  "orden_compra", "notas"];
 
 function abrirPanel(f) {
   state.actual = f;
@@ -129,7 +131,7 @@ function datosForm() {
   const out = {};
   for (const c of CAMPOS) {
     let v = form.elements[c].value.trim();
-    if (["subtotal", "igv", "total"].includes(c)) v = v === "" ? null : Number(v);
+    if (["subtotal", "igv", "total", "detraccion", "monto_neto"].includes(c)) v = v === "" ? null : Number(v);
     else if (v === "") v = null;
     const prev = state.actual ? state.actual[c] ?? null : undefined;
     if (!state.actual || v !== prev) out[c] = v;

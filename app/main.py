@@ -54,6 +54,9 @@ class FacturaUpdate(BaseModel):
     subtotal: float | None = None
     igv: float | None = None
     total: float | None = None
+    detraccion: float | None = None
+    monto_neto: float | None = None
+    orden_compra: str | None = None
     estado: str | None = None
     fecha_pago: date | None = None
     notas: str | None = None
@@ -79,6 +82,10 @@ def serialize(inv: Invoice, detalle: bool = False) -> dict:
         "subtotal": inv.subtotal,
         "igv": inv.igv,
         "total": inv.total,
+        "detraccion": inv.detraccion,
+        "monto_neto": inv.monto_neto,
+        "a_cobrar": inv.a_cobrar,
+        "orden_compra": inv.orden_compra,
         "estado": inv.estado,
         "estado_efectivo": inv.estado_efectivo,
         "fecha_pago": inv.fecha_pago,
@@ -112,6 +119,7 @@ def _query(db: Session, q, estado, desde, hasta, moneda):
                 Invoice.serie.ilike(like),
                 Invoice.numero.ilike(like),
                 Invoice.notas.ilike(like),
+                Invoice.orden_compra.ilike(like),
                 (Invoice.serie + "-" + Invoice.numero).ilike(like),
             )
         )
@@ -234,13 +242,15 @@ def resumen(desde: date | None = None, hasta: date | None = None, db: Session = 
             continue
         signo = -1 if f.tipo == "nota de crédito" else 1
         monto = signo * f.total
+        neto = signo * f.a_cobrar  # lo que paga el cliente (sin detracción)
         totales[f.moneda]["facturado"] += monto
+        totales[f.moneda]["detraccion"] += signo * (f.detraccion or 0)
         if estado == "pagada":
-            totales[f.moneda]["cobrado"] += monto
+            totales[f.moneda]["cobrado"] += neto
         else:
-            totales[f.moneda]["por_cobrar"] += monto
+            totales[f.moneda]["por_cobrar"] += neto
             if estado == "vencida":
-                totales[f.moneda]["vencido"] += monto
+                totales[f.moneda]["vencido"] += neto
         if f.fecha_emision:
             por_mes[f.fecha_emision.strftime("%Y-%m")][f.moneda] += monto
         if f.moneda == "PEN":
@@ -249,7 +259,7 @@ def resumen(desde: date | None = None, hasta: date | None = None, db: Session = 
             c["total"] += monto
             c["cantidad"] += 1
             if estado != "pagada":
-                c["pendiente"] += monto
+                c["pendiente"] += neto
     redondear = lambda d: {k: round(v, 2) for k, v in d.items()}  # noqa: E731
     return {
         "cantidad": len(facturas),
@@ -275,7 +285,8 @@ def exportar(
 ):
     cols = [
         "tipo", "numero_completo", "fecha_emision", "fecha_vencimiento", "cliente_ruc", "cliente_nombre",
-        "moneda", "subtotal", "igv", "total", "estado_efectivo", "fecha_pago", "notas",
+        "moneda", "subtotal", "igv", "total", "detraccion", "a_cobrar", "orden_compra",
+        "estado_efectivo", "fecha_pago", "notas",
     ]
     buf = io.StringIO()
     buf.write("﻿")  # BOM para que Excel respete tildes

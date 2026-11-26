@@ -82,7 +82,18 @@ def parse_xml(content: bytes) -> dict:
         totales = _find(root, "RequestedMonetaryTotal")
     vencimiento = _text(root, "DueDate") or _text(root, "PaymentTerms/PaymentDueDate")
 
+    detraccion = monto_neto = None
+    for pt in root.findall("{*}PaymentTerms"):
+        pid = (_text(pt, "ID") or "").lower()
+        if pid.startswith("detrac"):
+            detraccion = _amount(pt, "Amount")
+        elif pid == "formapago" and (_text(pt, "PaymentMeansID") or "").lower() == "credito":
+            monto_neto = _amount(pt, "Amount")
+
     return {
+        "detraccion": detraccion,
+        "monto_neto": monto_neto,
+        "orden_compra": _text(root, "OrderReference/ID"),
         "tipo": tipo,
         "serie": serie,
         "numero": numero,

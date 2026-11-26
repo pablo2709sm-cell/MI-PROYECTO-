@@ -3,7 +3,7 @@
 Todos devuelven un dict con (algunas de) estas claves:
     tipo, serie, numero, fecha_emision, fecha_vencimiento,
     emisor_ruc, emisor_nombre, cliente_ruc, cliente_nombre,
-    moneda, subtotal, igv, total
+    moneda, subtotal, igv, total, detraccion, monto_neto, orden_compra
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from .xml_ubl import parse_xml
 CAMPOS = (
     "tipo", "serie", "numero", "fecha_emision", "fecha_vencimiento",
     "emisor_ruc", "emisor_nombre", "cliente_ruc", "cliente_nombre",
-    "moneda", "subtotal", "igv", "total",
+    "moneda", "subtotal", "igv", "total", "detraccion", "monto_neto", "orden_compra",
 )
 
 
@@ -30,7 +30,7 @@ def parse_file(name: str, content: bytes, mi_ruc: str = "") -> dict:
     if kind == "xml":
         return parse_xml(content)
     if kind == "pdf":
-        return parse_pdf(content, mi_ruc=mi_ruc)
+        return parse_pdf(content, mi_ruc=mi_ruc, nombre=name)
     if kind == "zip":
         return parse_zip(content, mi_ruc=mi_ruc)
     raise ValueError(f"Tipo de archivo no soportado: {name}")

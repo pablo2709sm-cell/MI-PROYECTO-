@@ -74,14 +74,52 @@ def _to_amount(s: str) -> float | None:
         return None
 
 
-def _find_amount(text: str, labels: str) -> float | None:
-    """Toma el último monto que aparece en la línea de la etiqueta."""
-    for line in text.splitlines():
-        if re.search(labels, line, re.I):
-            montos = re.findall(RE_MONTO, line)
-            if montos:
-                return _to_amount(montos[-1])
+def _find_amount(text: str, *labels: str) -> float | None:
+    """Monto que aparece justo después de la etiqueta (p. ej. "IGV :   S/ 46.13").
+
+    Las etiquetas se prueban en orden de prioridad. Funciona tanto si el PDF
+    trae cada dato en su línea como si varias etiquetas comparten línea.
+    """
+    for label in labels:
+        m = re.search(rf"(?:{label})\s*(?:\d{{1,2}}\s*%)?\s*[:.]?\s*{RE_MONTO}", text, re.I)
+        if m:
+            return _to_amount(m.group(1))
     return None
+
+
+def _cuotas_vencimiento(text: str) -> date | None:
+    """Representación SUNAT: tabla "Nº Cuota  Fec. Venc.  Monto" -> última cuota."""
+    i = re.search(r"informaci[oó]n\s+del\s+cr[eé]dito|fec\.?\s*venc", text, re.I)
+    if not i:
+        return None
+    fechas = []
+    for m in re.finditer(r"\b\d{1,3}\s+(\d{2})/(\d{2})/(\d{4})\s+[\d,]+\.\d{2}", text[i.start():]):
+        try:
+            fechas.append(date(int(m.group(3)), int(m.group(2)), int(m.group(1))))
+        except ValueError:
+            pass
+    return max(fechas) if fechas else None
+
+
+RE_SOCIEDAD = re.compile(
+    r"\b(?:S\.?A\.?C\.?|S\.?A\.?A\.?|S\.?R\.?L\.?|E\.?I\.?R\.?L\.?|S\.?A\.?)(?=\s|$)", re.I
+)
+
+
+def _emisor_nombre(text: str) -> str | None:
+    """Razón social del emisor, buscada en el encabezado (antes de los datos del cliente)."""
+    fin = re.search(r"fecha\s+de\s+emisi|se[ñn]or|cliente|adquir", text, re.I)
+    cabecera = text[: fin.start()] if fin else text[:400]
+    partes = []
+    for p in re.split(r"\n|\s{2,}", cabecera):
+        # quitar lo que pertenece al recuadro del comprobante (pdfplumber lo pone en la misma línea)
+        p = re.split(r"factura|boleta|nota\s+de|\bR\.?\s*U\.?\s*C\b", p, flags=re.I)[0].strip(" ,:-")
+        if len(p) > 3:
+            partes.append(p)
+    for parte in partes:  # preferir el texto con forma de razón social (S.A.C., E.I.R.L., ...)
+        if RE_SOCIEDAD.search(parte):
+            return parte[:250]
+    return partes[0][:250] if partes else None
 
 
 def _name_after(text: str, labels: str) -> str | None:
@@ -104,7 +142,10 @@ def parse_text(text: str, mi_ruc: str = "") -> dict:
     elif "BOLETA" in upper:
         data["tipo"] = "boleta"
 
-    if re.search(r"US\$|D[ÓO]LAR|USD", upper):
+    m = re.search(r"tipo\s+de\s+moneda\s*:?\s*([A-ZÁÉÍÓÚ]+)", text, re.I)
+    if m:
+        data["moneda"] = "USD" if m.group(1).upper().startswith("D") else "EUR" if m.group(1).upper().startswith("EURO") else "PEN"
+    elif re.search(r"US\$|D[ÓO]LAR|\bUSD\b", upper):
         data["moneda"] = "USD"
 
     m = RE_SERIE.search(text)
@@ -116,10 +157,12 @@ def parse_text(text: str, mi_ruc: str = "") -> dict:
     for r in RE_RUC_ETIQUETA.findall(text) + RE_RUC.findall(text):
         if r not in rucs:
             rucs.append(r)
-    if mi_ruc and mi_ruc in rucs:
-        # Son facturas emitidas: yo soy el emisor
-        data["emisor_ruc"] = mi_ruc
-        otros = [r for r in rucs if r != mi_ruc]
+    mis_rucs = [r.strip() for r in mi_ruc.split(",") if r.strip()]
+    propio = next((r for r in rucs if r in mis_rucs), None)
+    if propio:
+        # Son facturas emitidas: uno de mis RUC es el emisor (el primero que aparece)
+        data["emisor_ruc"] = propio
+        otros = [r for r in rucs if r != propio]
         data["cliente_ruc"] = otros[0] if otros else None
     else:
         data["emisor_ruc"] = rucs[0] if rucs else None
@@ -128,14 +171,18 @@ def parse_text(text: str, mi_ruc: str = "") -> dict:
     data["fecha_emision"] = _find_date(
         text, r"fecha\s+de\s+emisi[oó]n|f\.?\s*emisi[oó]n|emitido", r"fecha(?!\s+de\s+venc)"
     )
-    data["fecha_vencimiento"] = _find_date(text, r"fecha\s+de\s+vencimiento|vencimiento|f\.?\s*venc")
+    data["fecha_vencimiento"] = _find_date(
+        text, r"fecha\s+de\s+vencimiento|f\.?\s*de\s*venc|vencimiento"
+    ) or _cuotas_vencimiento(text)
 
     data["total"] = _find_amount(
-        text, r"importe\s+total|total\s+a\s+pagar|total\s+venta|monto\s+total|^\s*total\b"
+        text, r"importe\s+total", r"total\s+a\s+pagar", r"monto\s+total", r"total\s+venta",
+        r"(?<![a-z]\s)(?<!sub\s)\btotal\b(?!\s+de\s+cuotas)",
     )
-    data["igv"] = _find_amount(text, r"\bI\.?G\.?V\.?\b")
+    data["igv"] = _find_amount(text, r"\bI\.?G\.?V\.?")
     data["subtotal"] = _find_amount(
-        text, r"op\.?\s*gravada|operaci[oó]n\s+gravada|valor\s+de\s+venta|sub\s*-?\s*total"
+        text, r"op\.?\s*gravadas?", r"operaci[oó]n(?:es)?\s+gravadas?", r"valor\s+(?:de\s+)?venta(?!\s+de\s+operaciones)",
+        r"sub\s*-?\s*total(?:\s+ventas)?",
     )
     if data["total"] is None and data["subtotal"] is not None and data["igv"] is not None:
         data["total"] = round(data["subtotal"] + data["igv"], 2)
@@ -143,15 +190,37 @@ def parse_text(text: str, mi_ruc: str = "") -> dict:
     data["cliente_nombre"] = _name_after(
         text, r"se[ñn]or(?:\(es\)|es)?|cliente|raz[oó]n\s+social\s+del\s+cliente|adquiriente|adquirente"
     )
-    # El nombre del emisor suele ser la primera línea con texto del documento
-    for line in text.splitlines():
-        line = line.strip()
-        if len(line) > 3 and not re.search(r"factura|boleta|r\.?u\.?c|electr[oó]nica", line, re.I):
-            data["emisor_nombre"] = line[:250]
-            break
+    data["emisor_nombre"] = _emisor_nombre(text)
+
+    # Detracción y monto neto (facturas al crédito con SPOT)
+    data["detraccion"] = _find_amount(text, r"monto\s+(?:de\s+(?:la\s+)?)?detracci[oó]n")
+    data["monto_neto"] = _find_amount(text, r"monto\s+neto\s+pendiente\s+de\s+pago")
+    m = re.search(r"orden\s+de\s+compra\s*:?\s*([A-Z0-9][A-Z0-9\-/]{2,30})", text, re.I) or re.search(
+        r"observaci[oó]n\s*:?\s*(\d{6,15})\b", text, re.I
+    )
+    data["orden_compra"] = m.group(1) if m else None
 
     return data
 
 
-def parse_pdf(content: bytes, mi_ruc: str = "") -> dict:
-    return parse_text(extract_text(content), mi_ruc=mi_ruc)
+# Nombre típico de SUNAT / OSE: "PDF-DOC-E001-5705<RUC>.pdf" o "<RUC>-01-F001-00000123.pdf"
+RE_NOMBRE_SUNAT = re.compile(r"([FBE][A-Z0-9]{3})-0*(\d{1,8}?)((?:10|15|16|17|20)\d{9})\.pdf$", re.I)
+RE_NOMBRE_OSE = re.compile(r"((?:10|15|16|17|20)\d{9})-\d{2}-([FBE][A-Z0-9]{3})-0*(\d{1,8})", re.I)
+
+
+def datos_desde_nombre(nombre: str) -> dict:
+    m = RE_NOMBRE_SUNAT.search(nombre)
+    if m:
+        return {"serie": m.group(1).upper(), "numero": m.group(2), "emisor_ruc": m.group(3)}
+    m = RE_NOMBRE_OSE.search(nombre)
+    if m:
+        return {"serie": m.group(2).upper(), "numero": m.group(3), "emisor_ruc": m.group(1)}
+    return {}
+
+
+def parse_pdf(content: bytes, mi_ruc: str = "", nombre: str = "") -> dict:
+    data = parse_text(extract_text(content), mi_ruc=mi_ruc)
+    for k, v in datos_desde_nombre(nombre).items():
+        if not data.get(k):  # el nombre del archivo solo completa lo que falte
+            data[k] = v
+    return data

@@ -41,7 +41,7 @@
 
   <section class="card">
     <div class="filters">
-      <input id="f-q" type="search" placeholder="Buscar cliente, RUC, número…">
+      <input id="f-q" type="search" placeholder="Buscar cliente, RUC, número, OC…">
       <select id="f-estado">
         <option value="">Todos los estados</option>
         <option value="pendiente">Pendientes</option>
@@ -64,7 +64,7 @@
         <thead>
           <tr>
             <th>Número</th><th>Emisión</th><th>Vence</th><th>Cliente</th>
-            <th class="num">Total</th><th>Estado</th><th></th>
+            <th class="num">Total</th><th class="num">A cobrar</th><th>Estado</th><th></th>
           </tr>
         </thead>
         <tbody id="tabla"></tbody>
@@ -109,6 +109,9 @@
       <label>Subtotal <input name="subtotal" type="number" step="0.01"></label>
       <label>IGV <input name="igv" type="number" step="0.01"></label>
       <label>Total <input name="total" type="number" step="0.01"></label>
+      <label>Detracción <input name="detraccion" type="number" step="0.01"></label>
+      <label>Neto a cobrar <input name="monto_neto" type="number" step="0.01" placeholder="= total si no hay detracción"></label>
+      <label class="wide">Orden de compra <input name="orden_compra" maxlength="60"></label>
       <label class="wide">Notas <textarea name="notas" rows="3"></textarea></label>
     </div>
     <div id="panel-archivos" class="archivos"></div>

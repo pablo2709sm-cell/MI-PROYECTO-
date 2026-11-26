@@ -15,8 +15,12 @@ Correo con factura ──► Power Automate ──► OneDrive / Facturas Reposi
 - **Lee los datos de cada comprobante**:
   - **XML UBL 2.1 (SUNAT)** → lectura exacta: serie-número, fechas, RUC y razón social de emisor y cliente, moneda, subtotal, IGV y total.
   - **ZIP** (como los envía SUNAT / el OSE) → extrae el XML de dentro.
-  - **PDF** → lectura aproximada por texto. Si falta algún dato clave, la factura queda marcada **"revisar"** para que la completes.
+  - **PDF** → lectura por texto, ajustada a la **representación impresa de SUNAT (SEE-SOL)**: serie-número, fechas,
+    RUC y razón social, subtotal, IGV, total, **detracción**, **monto neto pendiente de pago**, vencimiento de la cuota y orden de compra.
+    Para otros diseños de PDF la lectura es aproximada. Si falta algún dato clave, la factura queda marcada **"revisar"** para que la completes.
   - Si una factura llega en PDF y XML, **se unen en un solo registro** (el XML tiene prioridad).
+- **Detracciones**: si la factura tiene detracción, la plataforma separa el total facturado del **neto a cobrar**
+  (lo que te paga el cliente). "Por cobrar" y "Vencido" usan el neto; las detracciones se muestran aparte.
 - **Gestión de cobranza**: estados *pendiente / pagada / anulada*, **vencida** automática según la fecha de vencimiento
   (si no viene, se usa `DIAS_CREDITO_DEFECTO`), fecha de pago y notas.
 - **Ediciones manuales protegidas**: lo que corrijas a mano no se sobrescribe en la siguiente sincronización.
@@ -56,7 +60,7 @@ Si tienes la app de OneDrive instalada, la carpeta ya existe en tu disco. Solo i
 ```ini
 SOURCE_MODE=local
 LOCAL_FOLDER=C:\Users\TU_USUARIO\OneDrive\Facturas Repositorio
-MI_RUC=20XXXXXXXXX
+MI_RUC=20XXXXXXXXX        # si emites con varias empresas: 20XXXXXXXXX,20YYYYYYYYY
 ```
 
 > En OneDrive, haz clic derecho en la carpeta → **"Mantener siempre en este dispositivo"** para que los
@@ -107,7 +111,7 @@ Desde ese momento: llega el correo → el PDF/XML se guarda en OneDrive → la p
 | `LOCAL_FOLDER` | Carpeta a leer en modo local | `./data/ejemplo_facturas` |
 | `ONEDRIVE_FOLDER` | Ruta en OneDrive en modo nube | `Facturas Repositorio` |
 | `MS_CLIENT_ID`, `MS_TENANT` | App registrada en Entra ID (modo nube) | — / `common` |
-| `MI_RUC` | Tu RUC; mejora la lectura de PDF (emisor vs. cliente) | — |
+| `MI_RUC` | Tu RUC (o varios separados por coma); mejora la lectura de PDF (emisor vs. cliente) | — |
 | `SYNC_INTERVAL_MINUTES` | Frecuencia de sincronización (0 = solo manual) | `15` |
 | `DIAS_CREDITO_DEFECTO` | Días para calcular el vencimiento si no viene en la factura | `30` |
 | `DATA_DIR` | Base de datos SQLite y copia de los archivos | `./data` |
