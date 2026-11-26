@@ -29,6 +29,17 @@ Correo con factura ──► Power Automate ──► OneDrive / Facturas Reposi
 
 ## Instalación
 
+### Windows (lo más fácil)
+
+1. Instala Python desde <https://www.python.org/downloads/> marcando **"Add python.exe to PATH"**.
+2. Haz doble clic en **`iniciar.bat`**. La primera vez instala lo necesario (1-2 min) y abre `.env` en el
+   Bloc de notas para que pongas tu carpeta y tu RUC. Luego se abre el navegador en <http://localhost:8000>.
+3. Las siguientes veces, doble clic en `iniciar.bat` y listo. Deja la ventana negra abierta mientras la uses.
+
+> Guarda la carpeta del programa **fuera** de "Facturas Repositorio" (por ejemplo en `C:\PlataformaFacturas`).
+
+### Manual (cualquier sistema)
+
 Requiere Python 3.10 o superior.
 
 ```bash
