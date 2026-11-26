@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gestión de Facturas</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">₣</span>
+    <div>
+      <h1>Gestión de Facturas</h1>
+      <p id="sync-info" class="muted">Cargando…</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="btn-onedrive" class="btn ghost hidden">Conectar OneDrive</button>
+    <label class="btn ghost">Subir archivo
+      <input id="input-subir" type="file" accept=".pdf,.xml,.zip" multiple hidden>
+    </label>
+    <button id="btn-nueva" class="btn ghost">+ Nueva</button>
+    <button id="btn-sync" class="btn primary">⟳ Sincronizar</button>
+  </div>
+</header>
+
+<main>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Facturación por mes</h2>
+      <div id="chart" class="chart"></div>
+    </div>
+    <div class="card">
+      <h2>Principales clientes (S/)</h2>
+      <table class="mini" id="top-clientes"></table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="filters">
+      <input id="f-q" type="search" placeholder="Buscar cliente, RUC, número…">
+      <select id="f-estado">
+        <option value="">Todos los estados</option>
+        <option value="pendiente">Pendientes</option>
+        <option value="vencida">Vencidas</option>
+        <option value="pagada">Pagadas</option>
+        <option value="anulada">Anuladas</option>
+        <option value="revisar">Por revisar</option>
+      </select>
+      <select id="f-moneda">
+        <option value="">Todas las monedas</option>
+        <option value="PEN">Soles (PEN)</option>
+        <option value="USD">Dólares (USD)</option>
+      </select>
+      <label>Desde <input id="f-desde" type="date"></label>
+      <label>Hasta <input id="f-hasta" type="date"></label>
+      <a id="btn-export" class="btn ghost" href="/api/exportar.csv">Exportar a Excel (CSV)</a>
+    </div>
+    <div class="table-wrap">
+      <table class="facturas">
+        <thead>
+          <tr>
+            <th>Número</th><th>Emisión</th><th>Vence</th><th>Cliente</th>
+            <th class="num">Total</th><th>Estado</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="tabla"></tbody>
+      </table>
+      <p id="vacio" class="empty hidden">No hay facturas. Pulsa <b>Sincronizar</b> para leer tu carpeta de OneDrive o sube un archivo.</p>
+    </div>
+  </section>
+</main>
+
+<!-- Panel de detalle / edición -->
+<aside id="panel" class="panel hidden" aria-hidden="true">
+  <div class="panel-head">
+    <h2 id="panel-titulo">Factura</h2>
+    <button id="panel-cerrar" class="btn icon" aria-label="Cerrar">✕</button>
+  </div>
+  <form id="form">
+    <div class="quick">
+      <button type="button" class="btn ok" data-estado="pagada">Marcar pagada</button>
+      <button type="button" class="btn ghost" data-estado="pendiente">Pendiente</button>
+      <button type="button" class="btn danger-ghost" data-estado="anulada">Anular</button>
+    </div>
+    <div class="fields">
+      <label>Tipo
+        <select name="tipo">
+          <option>factura</option><option>boleta</option>
+          <option>nota de crédito</option><option>nota de débito</option>
+        </select>
+      </label>
+      <label>Estado
+        <select name="estado"><option>pendiente</option><option>pagada</option><option>anulada</option></select>
+      </label>
+      <label>Serie <input name="serie" maxlength="10"></label>
+      <label>Número <input name="numero" maxlength="12"></label>
+      <label>Fecha emisión <input name="fecha_emision" type="date"></label>
+      <label>Fecha vencimiento <input name="fecha_vencimiento" type="date"></label>
+      <label>Fecha de pago <input name="fecha_pago" type="date"></label>
+      <label>Moneda <select name="moneda"><option>PEN</option><option>USD</option><option>EUR</option></select></label>
+      <label class="wide">Cliente <input name="cliente_nombre"></label>
+      <label>RUC cliente <input name="cliente_ruc" maxlength="15"></label>
+      <label>RUC emisor <input name="emisor_ruc" maxlength="15"></label>
+      <label class="wide">Emisor <input name="emisor_nombre"></label>
+      <label>Subtotal <input name="subtotal" type="number" step="0.01"></label>
+      <label>IGV <input name="igv" type="number" step="0.01"></label>
+      <label>Total <input name="total" type="number" step="0.01"></label>
+      <label class="wide">Notas <textarea name="notas" rows="3"></textarea></label>
+    </div>
+    <div id="panel-archivos" class="archivos"></div>
+    <p id="panel-editados" class="muted small"></p>
+    <div class="panel-foot">
+      <button type="button" id="btn-eliminar" class="btn danger-ghost">Eliminar</button>
+      <button type="submit" class="btn primary">Guardar</button>
+    </div>
+  </form>
+</aside>
+<div id="overlay" class="overlay hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
