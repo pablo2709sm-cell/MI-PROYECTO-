@@ -3,6 +3,9 @@ REM ============================================================
 REM  Plataforma de Facturas - inicio en Windows (doble clic)
 REM ============================================================
 cd /d "%~dp0"
+REM Puerto: si 8000 esta bloqueado prueba 5000, 8080 u 8501
+set "PUERTO=8000"
+if not "%~1"=="" set "PUERTO=%~1"
 title Plataforma de Facturas
 
 REM --- Buscar Python
@@ -42,13 +45,13 @@ if not exist ".env" (
 )
 
 REM --- Abrir el navegador cuando el servidor este listo
-start "" /min cmd /c "timeout /t 4 >nul & start http://localhost:8000"
+start "" /min cmd /c "timeout /t 4 >nul & start http://127.0.0.1:%PUERTO%"
 
 echo.
-echo  Plataforma en http://localhost:8000
+echo  Plataforma en http://127.0.0.1:%PUERTO%
 echo  Deja esta ventana abierta mientras la uses. Para detenerla: Ctrl+C o cierra la ventana.
 echo.
-".venv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+".venv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port %PUERTO%
 pause
 exit /b 0
 
