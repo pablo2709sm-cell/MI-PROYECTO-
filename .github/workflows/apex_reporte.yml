@@ -1,0 +1,63 @@
+name: Reporte APEX a carpeta de red
+
+on:
+  schedule:
+    # Hora UTC. 12:00 UTC = 7:00 a. m. en Lima. Lunes a viernes.
+    - cron: "0 12 * * 1-5"
+  workflow_dispatch: {}   # botón "Run workflow" para ejecutarlo a mano
+
+# Nunca se dispara con pull requests: el runner está dentro de la red de la empresa.
+permissions:
+  contents: read
+
+concurrency:
+  group: apex-reporte
+  cancel-in-progress: false
+
+jobs:
+  descargar:
+    # Se ejecuta SOLO en el servidor de la empresa (runner autoalojado con la etiqueta "apex")
+    runs-on: [self-hosted, windows, apex]
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: tareas/apex_reporte
+    env:
+      APEX_USUARIO: ${{ secrets.APEX_USUARIO }}
+      APEX_CLAVE: ${{ secrets.APEX_CLAVE }}
+      APEX_LOGIN_URL: ${{ vars.APEX_LOGIN_URL }}
+      APEX_REPORTE_URL: ${{ vars.APEX_REPORTE_URL }}
+      CARPETA_RED: ${{ vars.CARPETA_RED }}
+      FORMATO: ${{ vars.FORMATO || 'XLSX' }}
+      NOMBRE_ARCHIVO: ${{ vars.NOMBRE_ARCHIVO || 'Reporte_{fecha}' }}
+      SUBCARPETA: ${{ vars.SUBCARPETA }}
+      SEL_USUARIO: ${{ vars.SEL_USUARIO }}
+      SEL_CLAVE: ${{ vars.SEL_CLAVE }}
+      SEL_INGRESAR: ${{ vars.SEL_INGRESAR }}
+      SEL_BOTON_DESCARGA: ${{ vars.SEL_BOTON_DESCARGA }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Entorno de Python (fuera del repo, se reutiliza entre ejecuciones)
+        run: |
+          $base = Join-Path $env:RUNNER_TOOL_CACHE "apex-reporte"
+          $venv = Join-Path $base "venv"
+          "PLAYWRIGHT_BROWSERS_PATH=$(Join-Path $base 'ms-playwright')" >> $env:GITHUB_ENV
+          "PY=$(Join-Path $venv 'Scripts\python.exe')" >> $env:GITHUB_ENV
+          $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $base "ms-playwright"
+          if (-not (Test-Path $venv)) { python -m venv $venv }
+          & "$venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt
+          & "$venv\Scripts\python.exe" -m playwright install chromium
+
+      - name: Descargar reporte y guardar en la red
+        run: '& $env:PY descargar_reporte.py'
+
+      - name: Guardar log y capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-apex-${{ github.run_number }}
+          path: tareas/apex_reporte/logs/
+          retention-days: 30
+          if-no-files-found: ignore
