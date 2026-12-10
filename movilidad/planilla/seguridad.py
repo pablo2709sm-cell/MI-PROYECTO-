@@ -61,7 +61,25 @@ def cerrar_sesiones_usuario(db: Session, usuario_id: int) -> None:
     db.execute(delete(Sesion).where(Sesion.usuario_id == usuario_id))
 
 
+USUARIO_LOCAL = "local"
+
+
+def usuario_local(db: Session) -> Usuario:
+    """En modo individual existe un único usuario, sin contraseña de acceso."""
+    from sqlalchemy import select
+
+    u = db.scalar(select(Usuario).where(Usuario.usuario == USUARIO_LOCAL))
+    if not u:
+        u = Usuario(usuario=USUARIO_LOCAL, password_hash=hash_password(secrets.token_urlsafe(24)),
+                    nombres="", es_admin=True)
+        db.add(u)
+        db.commit()
+    return u
+
+
 def usuario_actual(request: Request, db: Session = Depends(get_db)) -> Usuario:
+    if settings.modo_individual:
+        return usuario_local(db)
     token = request.cookies.get(COOKIE)
     if token:
         s = db.get(Sesion, _h(token))

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, SessionLocal
 
-TOPE_DIARIO_DEFECTO = "45.00"  # 4% de la RMV (S/ 1,130 en 2025)
+TOPE_DIARIO_DEFECTO = "49.20"  # 4% de la RMV (S/ 1,230)
 
 
 class Empresa(Base):

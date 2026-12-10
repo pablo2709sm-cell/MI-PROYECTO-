@@ -1,6 +1,7 @@
 "use strict";
 /* Planillas de Movilidad - interfaz (sin dependencias) */
-const S = { yo: null, empresas: [], tope: 45 };
+const S = { yo: null, empresas: [], tope: 49.2, modo: null };
+const individual = () => S.modo === "individual";
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const vista = $("#vista");
@@ -109,8 +110,14 @@ async function cargarSesion() {
   const [emp, aj] = await Promise.all([api("/api/empresas"), api("/api/ajustes")]);
   S.empresas = emp; S.tope = aj.tope_diario;
   $("#topbar").classList.remove("hidden");
-  $("#quien").textContent = `${S.yo.nombres || S.yo.usuario} · ${S.yo.usuario}${S.yo.es_admin ? " · RRHH" : ""}`;
+  $("#quien").textContent = individual() ? (S.yo.nombres ? `${S.yo.nombres} · DNI ${S.yo.dni}` : "Completa tus datos en «Mi perfil»")
+    : `${S.yo.nombres || S.yo.usuario} · ${S.yo.usuario}${S.yo.es_admin ? " · RRHH" : ""}`;
   $$(".solo-admin").forEach(el => el.classList.toggle("hidden", !S.yo.es_admin));
+  if (individual()) {
+    $("#btn-salir").classList.add("hidden");
+    const cfg = $("#nav a[data-r=admin]");
+    cfg.textContent = "Configuración"; cfg.href = "#/admin/base";
+  }
 }
 
 /* ------------------------------------------------------------------ router */
@@ -124,6 +131,8 @@ const rutas = [
 ];
 
 async function router() {
+  if (S.modo === null) S.modo = (await api("/api/estado").catch(() => ({}))).modo || "multiusuario";
+  if (individual() && location.hash === "#/login") { location.hash = "#/planillas"; return; }
   const h = location.hash || "#/planillas";
   if (h !== "#/login" && !S.yo) {
     try { await cargarSesion(); } catch { location.hash = "#/login"; return; }
@@ -188,7 +197,6 @@ function faltantesPerfil() {
   if (!S.yo.nombres) f.push("apellidos y nombres");
   if (!S.yo.dni) f.push("DNI");
   if (!S.yo.ceco) f.push("CECO");
-  if (!S.yo.tipo_planilla) f.push("tipo de planilla");
   if (!S.yo.tiene_firma) f.push("firma");
   return f;
 }
@@ -202,8 +210,9 @@ async function vMisPlanillas() {
     <div class="card">
       <div class="fila entre" style="margin-bottom:12px">
         <div><h2 style="margin:0">Mis planillas</h2>
-          <p class="muted small">Siguiente N°: <b>${esc(S.yo.siguiente_codigo || "— (completa DNI y tipo de planilla en Mi perfil)")}</b> · ${lista.length} planilla(s) · S/ ${money(total)}</p></div>
-        <a class="btn primary" href="#/planilla/nueva">+ Nueva planilla</a>
+          <p class="muted small">Siguiente N°: <b>${esc(S.yo.siguiente_codigo || "— (completa tu DNI en Mi perfil)")}</b> · ${lista.length} planilla(s) · S/ ${money(total)}</p></div>
+        <div class="fila">${individual() && lista.length ? `<button class="btn" id="b-cons">Exportar todo a Excel</button>` : ""}
+          <a class="btn primary" href="#/planilla/nueva">+ Nueva planilla</a></div>
       </div>
       ${lista.length ? `<div class="tabla-wrap"><table>
         <thead><tr><th>N° de planilla</th><th>Emisión</th><th>Periodo</th><th>Empresa</th><th>CECO</th><th class="num">Viajes</th><th class="num">Total S/</th><th></th></tr></thead>
@@ -221,6 +230,8 @@ async function vMisPlanillas() {
     if (ev.target.dataset.xl) return descargar(`/api/planillas/${ev.target.dataset.xl}/excel`);
     location.hash = `#/planilla/${tr.dataset.id}`;
   });
+  const bc = $("#b-cons");
+  if (bc) bc.onclick = () => descargar("/api/admin/consolidado.xlsx");
 }
 
 /* ------------------------------------------------------------------ editor de planilla */
@@ -260,14 +271,14 @@ async function vEditor(id) {
         ${campoDni(cab.dni, { readonly: ro || !!p })}
         <label>Apellidos y nombres<input name="nombres" value="${esc(cab.nombres)}" ${ro ? "readonly" : ""} required></label>
         <label>Tipo de planilla<input name="tipo_planilla" value="${esc(cab.tipo_planilla)}" maxlength="5"
-          style="text-transform:uppercase" placeholder="ADM, VEN…" ${ro || p ? "readonly" : ""} required></label>
+          style="text-transform:uppercase" placeholder="ADM, VEN…" ${ro ? "readonly" : ""}></label>
         <label>Cargo<input name="cargo" value="${esc(cab.cargo)}" ${ro ? "readonly" : ""}></label>
         <label>Empresa<select name="empresa_id" ${ro ? "disabled" : ""}>${opcionesEmpresas(cab.empresa_id)}</select></label>
         <label>CECO<input name="ceco" value="${esc(cab.ceco)}" ${ro ? "readonly" : ""} required></label>
         <label>Centro de costo<input name="ceco_desc" value="${esc(cab.ceco_desc)}" ${ro ? "readonly" : ""}></label>
         <label>Fecha de emisión<input name="fecha_emision" type="date" value="${cab.fecha_emision}" ${ro ? "readonly" : ""}></label>
       </form>
-      ${p && !ro ? `<p class="muted small" style="margin-top:8px">El DNI, el tipo de planilla y el año forman el N° de planilla y no se pueden cambiar.</p>` : ""}
+      ${p && !ro ? `<p class="muted small" style="margin-top:8px">El DNI forma parte del N° de planilla y no se puede cambiar.</p>` : ""}
       ${ro ? `<p class="muted small" style="margin-top:8px">Planilla de <b>${esc(p.usuario)}</b> (solo lectura).</p>` : ""}
     </div>
     <div class="card">
@@ -294,10 +305,10 @@ async function vEditor(id) {
     activarDni(fCab);
     let t;
     const previsualizar = async () => {
-      const dni = fCab.dni.value.trim(), tipo = fCab.tipo_planilla.value.trim(), anio = (fCab.fecha_emision.value || hoy()).slice(0, 4);
-      if (!dni || !tipo) { $("#codigo").textContent = "—"; return; }
+      const dni = fCab.dni.value.trim();
+      if (!dni) { $("#codigo").textContent = "—"; return; }
       try {
-        const r = await api(`/api/correlativo?dni=${encodeURIComponent(dni)}&tipo=${encodeURIComponent(tipo)}&anio=${anio}`);
+        const r = await api(`/api/correlativo?dni=${encodeURIComponent(dni)}`);
         $("#codigo").textContent = r.codigo || "—";
       } catch { $("#codigo").textContent = "—"; }
     };
@@ -372,6 +383,12 @@ async function vEditor(id) {
       pintarFilas();
     };
     $("#b-save").onclick = async () => {
+      const porDia = {};
+      lineas.forEach(l => { if (l.fecha) porDia[l.fecha] = (porDia[l.fecha] || 0) + Number(l.monto || 0); });
+      const exceden = Object.entries(porDia).filter(([, t]) => t > tope).sort();
+      if (exceden.length && !confirm(`AVISO: el tope diario de movilidad es S/ ${money(tope)}.\n\n` +
+          exceden.map(([d, t]) => `• ${fechaTxt(d)}: S/ ${money(t)} (excede en S/ ${money(t - tope)})`).join("\n") +
+          `\n\nEl exceso no es deducible. ¿Deseas guardar la planilla de todas formas?`)) return;
       const cuerpo = {
         ...Object.fromEntries(new FormData(fCab)),
         empresa_id: Number(fCab.empresa_id.value),
@@ -413,8 +430,8 @@ async function vPerfil() {
         <label>Empresa<select name="empresa_id">${opcionesEmpresas(y.empresa_id)}</select></label>
         <label>CECO<input name="ceco" value="${esc(y.ceco)}"></label>
         <label>Centro de costo<input name="ceco_desc" value="${esc(y.ceco_desc)}"></label>
-        <label>Siguiente N° en ${y.anio}<input name="siguiente_correlativo" type="number" min="1" value="${y.siguiente_correlativo}">
-          <span class="muted small" style="font-weight:400">Próxima planilla: <b>${esc(y.siguiente_codigo || "—")}</b>. Si ya emitiste planillas este año, pon el número que sigue.</span></label>
+        <label>Siguiente N°<input name="siguiente_correlativo" type="number" min="1" value="${y.siguiente_correlativo}">
+          <span class="muted small" style="font-weight:400">Próxima planilla: <b>${esc(y.siguiente_codigo || "—")}</b>. Si ya emitías planillas, pon el número que sigue.</span></label>
         <div style="align-self:end"><button class="btn primary">Guardar datos</button></div>
       </form>
     </div>
@@ -432,7 +449,7 @@ async function vPerfil() {
         </form>
       </div>
     </div>
-    <div class="card">
+    <div class="card ${individual() ? "hidden" : ""}">
       <h2>Cambiar contraseña</h2>
       <form id="f-pw" class="grid">
         <label>Contraseña actual<input name="actual" type="password" autocomplete="current-password" required></label>
@@ -471,9 +488,11 @@ async function vPerfil() {
 /* ------------------------------------------------------------------ administración (RRHH) */
 async function vAdmin(tab) {
   if (!S.yo.es_admin) { location.hash = "#/planillas"; return; }
+  if (individual() && ["planillas", "usuarios"].includes(tab)) { location.hash = "#/admin/base"; return; }
   S.empresas = await api("/api/empresas");
   vista.innerHTML = `<div class="tabs">
-      ${[["planillas", "Planillas"], ["usuarios", "Usuarios"], ["base", "Base de trabajadores"], ["empresas", "Empresas"], ["ajustes", "Tope diario"]]
+      ${(individual() ? [["base", "Base de trabajadores"], ["empresas", "Empresas"], ["ajustes", "Tope diario"]]
+        : [["planillas", "Planillas"], ["usuarios", "Usuarios"], ["base", "Base de trabajadores"], ["empresas", "Empresas"], ["ajustes", "Tope diario"]])
         .map(([k, t]) => `<a href="#/admin/${k}" class="${tab === k ? "activo" : ""}">${t}</a>`).join("")}
     </div><div id="adm"></div>`;
   await ({ planillas: aPlanillas, usuarios: aUsuarios, base: aBase, empresas: aEmpresas, ajustes: aAjustes })[tab]($("#adm"));
@@ -556,7 +575,7 @@ async function aUsuarios(el) {
         <label>Empresa<select name="empresa_id">${opcionesEmpresas(u.empresa_id, false)}</select></label>
         <label>CECO<input name="ceco" value="${esc(u.ceco)}"></label>
         <label>Centro de costo<input name="ceco_desc" value="${esc(u.ceco_desc)}"></label>
-        <label>Siguiente N° en ${u.anio}<input name="siguiente_correlativo" type="number" min="1" value="${u.siguiente_correlativo}"></label>
+        <label>Siguiente N°<input name="siguiente_correlativo" type="number" min="1" value="${u.siguiente_correlativo}"></label>
         <label>${nuevo ? "Contraseña inicial" : "Nueva contraseña (opcional)"}<input name="password" type="text" minlength="8" ${nuevo ? "required" : ""} autocomplete="off"></label>
       </div>
       <div class="fila">

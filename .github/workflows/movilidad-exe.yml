@@ -1,0 +1,66 @@
+name: Generar PlanillasMovilidad.exe
+
+on:
+  push:
+    paths:
+      - "movilidad/**"
+      - ".github/workflows/movilidad-exe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: movilidad
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-exe.txt pytest httpx
+
+      - name: Pruebas
+        run: python -m pytest -q
+
+      - name: Generar el .exe
+        run: pyinstaller --noconfirm PlanillasMovilidad.spec
+
+      - name: Probar que el .exe arranca
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force prueba | Out-Null
+          Copy-Item dist/PlanillasMovilidad.exe prueba/
+          $p = Start-Process -FilePath prueba/PlanillasMovilidad.exe -WorkingDirectory prueba -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+              $r = Invoke-RestMethod http://127.0.0.1:8765/api/estado
+              if ($r.modo -eq "individual") { $ok = $true; break }
+            } catch {}
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "El .exe no respondió" }
+          Write-Host "El .exe arrancó correctamente"
+
+      - name: Preparar paquete
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force paquete | Out-Null
+          Copy-Item dist/PlanillasMovilidad.exe paquete/
+          Copy-Item LEEME.txt paquete/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlanillasMovilidad-Windows
+          path: movilidad/paquete/
+          retention-days: 90

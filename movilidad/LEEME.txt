@@ -1,0 +1,31 @@
+PLANILLAS DE MOVILIDAD - Programa para Windows
+==============================================
+
+No necesitas instalar Python ni nada más.
+
+PRIMER USO
+1. Copia PlanillasMovilidad.exe a una carpeta propia, por ejemplo:
+      C:\PlanillasMovilidad\
+2. Doble clic en PlanillasMovilidad.exe.
+   - Si Windows muestra "Windows protegió su PC", haz clic en
+     "Más información" y luego en "Ejecutar de todas formas".
+   - Se abre una ventana negra (no la cierres) y luego el navegador.
+3. En "Configuración > Base de trabajadores" sube el Excel de trabajadores
+   (opcional: sirve para completar datos al escribir un DNI).
+4. En "Configuración > Empresas" sube el logo de cada empresa.
+5. En "Mi perfil" escribe tu DNI, pulsa "Buscar", revisa tus datos,
+   guarda y sube tu firma (foto o escaneo en PNG/JPG).
+
+USO DIARIO
+- Doble clic en PlanillasMovilidad.exe y "+ Nueva planilla".
+- N° de planilla: DNI-000001, DNI-000002, ... (no se repite).
+- Tope diario: S/ 49.20. Si un día lo supera, el programa avisa y permite
+  continuar. El tope se puede cambiar en "Configuración > Tope diario".
+- Descarga cada planilla en PDF o Excel.
+- Para cerrar el programa, cierra la ventana negra.
+
+TUS DATOS
+- Todo se guarda en la carpeta "data", junto al .exe.
+- Copia de seguridad: copia la carpeta "data" (con el programa cerrado).
+- Para pasar a otra PC: copia el .exe y la carpeta "data".
+- Para actualizar el programa: reemplaza solo el .exe; conserva "data".

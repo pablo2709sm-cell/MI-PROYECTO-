@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from . import calculos, correlativos, empleados, exportar, imagenes
 from .config import settings
 from .db import get_db, init_db
-from .models import Empleado, Empresa, Linea, Planilla, Usuario, guardar_ajuste, leer_ajuste
+from .models import TOPE_DIARIO_DEFECTO, Empleado, Empresa, Linea, Planilla, Usuario, guardar_ajuste, leer_ajuste
 from .seguridad import (
     COOKIE, bloqueado, cerrar_sesion, cerrar_sesiones_usuario, crear_sesion, hash_password,
     limpiar_fallos, registrar_fallo, solo_admin, usuario_actual, verificar_password,
@@ -52,9 +52,9 @@ async def proteccion_csrf(request: Request, call_next):
 # ------------------------------------------------------------------ utilidades
 def _tope(db: Session) -> Decimal:
     try:
-        return Decimal(leer_ajuste(db, "tope_diario", "45.00"))
+        return Decimal(leer_ajuste(db, "tope_diario", TOPE_DIARIO_DEFECTO))
     except InvalidOperation:
-        return Decimal("45.00")
+        return Decimal(TOPE_DIARIO_DEFECTO)
 
 
 def _png(data: bytes, nombre: str = "imagen.png") -> Response:
@@ -66,15 +66,13 @@ def _descarga(data: bytes, nombre: str, media: str) -> Response:
 
 
 def _usuario_dict(u: Usuario, db: Session) -> dict:
-    anio = date.today().year
-    sig = correlativos.ultimo(db, u.dni, anio) + 1 if u.dni else 1
+    sig = correlativos.ultimo(db, u.dni) + 1 if u.dni else 1
     return {
         "id": u.id, "usuario": u.usuario, "nombres": u.nombres, "dni": u.dni, "ceco": u.ceco,
         "ceco_desc": u.ceco_desc, "tipo_planilla": u.tipo_planilla, "cargo": u.cargo,
         "empresa_id": u.empresa_id, "es_admin": u.es_admin, "activo": u.activo,
-        "tiene_firma": u.firma is not None, "anio": anio, "siguiente_correlativo": sig,
-        "siguiente_codigo": correlativos.formato(u.tipo_planilla, u.dni, anio, sig)
-        if u.dni and u.tipo_planilla else None,
+        "tiene_firma": u.firma is not None, "siguiente_correlativo": sig,
+        "siguiente_codigo": correlativos.formato(u.dni, sig) if u.dni else None,
     }
 
 
@@ -172,7 +170,8 @@ def _autocompletar(db: Session, u: Usuario) -> None:
 @app.get("/api/estado")
 def estado(db: Session = Depends(get_db)):
     hay = db.scalar(select(func.count()).select_from(Usuario)) > 0
-    return {"hay_usuarios": hay, "registro_abierto": settings.registro_abierto or not hay}
+    return {"hay_usuarios": hay, "registro_abierto": settings.registro_abierto or not hay,
+            "modo": "individual" if settings.modo_individual else "multiusuario"}
 
 
 @app.post("/api/registro")
@@ -229,7 +228,7 @@ class PerfilIn(BaseModel):
     ceco: str | None = Field(default=None, max_length=30)
     ceco_desc: str | None = Field(default=None, max_length=200)
     empresa_id: int | None = None
-    siguiente_correlativo: int | None = Field(default=None, ge=1, le=9999)
+    siguiente_correlativo: int | None = Field(default=None, ge=1, le=999999)
 
 
 class CambioPassword(BaseModel):
@@ -256,10 +255,9 @@ def _aplicar_perfil(db: Session, u: Usuario, datos: PerfilIn, por_admin: bool) -
             raise HTTPException(400, "Empresa no válida.")
         u.empresa_id = datos.empresa_id
     if datos.siguiente_correlativo is not None and u.dni and not cambio_dni:
-        anio = date.today().year
-        if datos.siguiente_correlativo != correlativos.ultimo(db, u.dni, anio) + 1:
+        if datos.siguiente_correlativo != correlativos.ultimo(db, u.dni) + 1:
             try:
-                correlativos.fijar_siguiente(db, u.dni, anio, datos.siguiente_correlativo, puede_bajar=por_admin)
+                correlativos.fijar_siguiente(db, u.dni, datos.siguiente_correlativo, puede_bajar=por_admin)
             except ValueError as e:
                 raise HTTPException(400, str(e)) from None
 
@@ -322,13 +320,10 @@ def buscar_empleado(dni: str, _u: Usuario = Depends(usuario_actual), db: Session
 
 
 @app.get("/api/correlativo")
-def siguiente_codigo(dni: str, tipo: str = "", anio: int | None = None,
-                     _u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
+def siguiente_codigo(dni: str, _u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
     dni = empleados.normalizar_dni(dni)
-    anio = anio or date.today().year
-    n = correlativos.ultimo(db, dni, anio) + 1
-    n = max(n, correlativos.max_usado(db, dni, anio) + 1)
-    return {"numero": n, "codigo": correlativos.formato(tipo.strip().upper(), dni, anio, n) if dni and tipo.strip() else None}
+    n = correlativos.ultimo(db, dni) + 1
+    return {"numero": n, "codigo": correlativos.formato(dni, n) if dni else None}
 
 
 @app.get("/api/empresas")
@@ -379,10 +374,13 @@ def _validar_entrada(db: Session, u: Usuario, datos: PlanillaIn) -> list[calculo
         datos.dni = _validar_dni(datos.dni)
     except HTTPException as e:
         errs.append(e.detail)
-    try:
-        datos.tipo_planilla = _validar_tipo(datos.tipo_planilla)
-    except HTTPException as e:
-        errs.append(e.detail)
+    if datos.tipo_planilla.strip():  # opcional: ya no forma parte del N° de planilla
+        try:
+            datos.tipo_planilla = _validar_tipo(datos.tipo_planilla)
+        except HTTPException as e:
+            errs.append(e.detail)
+    else:
+        datos.tipo_planilla = ""
     datos.nombres = " ".join(datos.nombres.split()).upper()
     if len(datos.nombres) < 3:
         errs.append("Ingresa los apellidos y nombres del trabajador.")
@@ -401,6 +399,8 @@ def _validar_entrada(db: Session, u: Usuario, datos: PlanillaIn) -> list[calculo
 
 
 def _llenar(p: Planilla, datos: PlanillaIn, lineas: list[calculos.LineaDatos]) -> None:
+    p.tipo_planilla = datos.tipo_planilla
+    p.anio = datos.fecha_emision.year
     p.empresa_id = datos.empresa_id
     p.ceco = datos.ceco.strip().upper()
     p.ceco_desc = " ".join(datos.ceco_desc.split()).upper()
@@ -423,10 +423,9 @@ def mis_planillas(u: Usuario = Depends(usuario_actual), db: Session = Depends(ge
 @app.post("/api/planillas", status_code=201)
 def crear_planilla(datos: PlanillaIn, u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
     lineas = _validar_entrada(db, u, datos)
-    anio = datos.fecha_emision.year
-    numero = correlativos.reservar(db, datos.dni, anio)
-    p = Planilla(usuario_id=u.id, dni=datos.dni, anio=anio, correlativo=numero, tipo_planilla=datos.tipo_planilla,
-                 codigo=correlativos.formato(datos.tipo_planilla, datos.dni, anio, numero), tope_diario=_tope(db))
+    numero = correlativos.reservar(db, datos.dni)
+    p = Planilla(usuario_id=u.id, dni=datos.dni, anio=datos.fecha_emision.year, correlativo=numero,
+                 codigo=correlativos.formato(datos.dni, numero), tope_diario=_tope(db))
     _llenar(p, datos, lineas)
     db.add(p)
     try:
@@ -446,9 +445,9 @@ def ver_planilla(pid: int, u: Usuario = Depends(usuario_actual), db: Session = D
 def editar_planilla(pid: int, datos: PlanillaIn, u: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
     p = _cargar_planilla(db, pid, u, editar=True)
     lineas = _validar_entrada(db, u, datos)
-    if datos.dni != p.dni or datos.tipo_planilla != p.tipo_planilla or datos.fecha_emision.year != p.anio:
-        raise HTTPException(400, f"El DNI, el tipo de planilla y el año de emisión forman el código {p.codigo} "
-                                 "y no se pueden cambiar. Si son incorrectos, elimina la planilla y crea una nueva.")
+    if datos.dni != p.dni:
+        raise HTTPException(400, f"El DNI forma el N° de planilla {p.codigo} y no se puede cambiar. "
+                                 "Si es incorrecto, elimina la planilla y crea una nueva.")
     _llenar(p, datos, lineas)
     db.commit()
     db.expire_all()

@@ -74,7 +74,7 @@ def test_base_de_trabajadores_y_autocompletado(nuevo_cliente):
     c = nuevo_cliente()
     u = registrar(c, "pablo")
     assert (u["nombres"], u["tipo_planilla"], u["ceco"]) == ("MACHACCA AGREDA PABLO", "ADM", "11100")
-    assert u["siguiente_codigo"].startswith("ADM42014716-")
+    assert u["siguiente_codigo"] == "42014716-000001"
     u = c.patch("/api/yo", json={"ceco": "11200", "ceco_desc": "Tesorería"}).json()
     assert u["ceco"] == "11200" and u["ceco_desc"] == "TESORERÍA"
 
@@ -95,54 +95,51 @@ def test_codigo_y_descargas(nuevo_cliente, firma_png):
     r = c.post("/api/planillas", json=planilla(u))
     assert r.status_code == 201, r.text
     p = r.json()
-    assert p["codigo"] == "ADM42014716-26-0001"
-    assert p["total"] == 48 and p["cargo"] == "ANALISTA CONTABLE"
-    assert c.get("/api/correlativo?dni=42014716&tipo=ADM&anio=2026").json()["codigo"] == "ADM42014716-26-0002"
+    assert p["codigo"] == "42014716-000001"
+    assert p["total"] == 48 and p["cargo"] == "ANALISTA CONTABLE" and p["tipo_planilla"] == "ADM"
+    assert c.get("/api/correlativo?dni=42014716").json()["codigo"] == "42014716-000002"
 
     assert c.get(f"/api/planillas/{p['id']}/pdf").status_code == 400  # sin firma
     assert c.put("/api/yo/firma", files={"archivo": ("f.jpg", firma_png, "image/jpeg")}).json()["tiene_firma"]
     pdf = c.get(f"/api/planillas/{p['id']}/pdf")
-    assert pdf.content.startswith(b"%PDF") and "ADM42014716-26-0001" in pdf.headers["content-disposition"]
+    assert pdf.content.startswith(b"%PDF") and "42014716-000001" in pdf.headers["content-disposition"]
     ws = load_workbook(io.BytesIO(c.get(f"/api/planillas/{p['id']}/excel").content)).active
-    assert ws["F2"].value == "ADM42014716-26-0001"
+    assert ws["F2"].value == "42014716-000001"
     assert ws["C7"].value == "MACHACCA AGREDA PABLO"
     assert len(ws._images) == 1
 
-    # siguiente, borrado sin reutilizar y reinicio por año
+    # siguiente, borrado sin reutilizar; la secuencia NO se reinicia por año
     p2 = c.post("/api/planillas", json=planilla(u)).json()
-    assert p2["codigo"] == "ADM42014716-26-0002"
+    assert p2["codigo"] == "42014716-000002"
     c.delete(f"/api/planillas/{p2['id']}")
-    assert c.post("/api/planillas", json=planilla(u)).json()["codigo"] == "ADM42014716-26-0003"
-    assert c.post("/api/planillas", json=planilla(u, fecha="2027-01-05")).json()["codigo"] == "ADM42014716-27-0001"
+    assert c.post("/api/planillas", json=planilla(u)).json()["codigo"] == "42014716-000003"
+    assert c.post("/api/planillas", json=planilla(u, fecha="2027-01-05")).json()["codigo"] == "42014716-000004"
 
-    # el código no cambia al editar; DNI/tipo/año no se pueden cambiar
-    assert c.put(f"/api/planillas/{p['id']}", json=planilla(u, cargo="Contador")).json()["codigo"] == p["codigo"]
-    assert c.put(f"/api/planillas/{p['id']}", json=planilla(u, tipo_planilla="VEN")).status_code == 400
-    assert c.put(f"/api/planillas/{p['id']}", json=planilla(u, fecha="2027-01-01")).status_code == 400
+    # al editar el código no cambia; el tipo y la fecha sí se pueden cambiar, el DNI no
+    r = c.put(f"/api/planillas/{p['id']}", json=planilla(u, cargo="Contador", tipo_planilla="VEN", fecha="2027-02-01"))
+    assert r.status_code == 200 and r.json()["codigo"] == p["codigo"] and r.json()["tipo_planilla"] == "VEN"
+    assert c.put(f"/api/planillas/{p['id']}", json=planilla(u, dni="12345678")).status_code == 400
 
-    # empezar en un número dado (para quien ya emitía planillas en el año)
-    from datetime import date
-    yy = date.today().year
-    m = registrar(nuevo_cliente(), "m", dni="12345678", nombres="Maria Lopez")
+    # empezar en un número dado (para quien ya emitía planillas)
+    registrar(nuevo_cliente(), "m", dni="12345678", nombres="Maria Lopez")
     cm = nuevo_cliente()
     cm.post("/api/login", json={"usuario": "m", "password": "clave-segura"})
-    cm.patch("/api/yo", json={"tipo_planilla": "ven", "siguiente_correlativo": 6})
+    cm.patch("/api/yo", json={"siguiente_correlativo": 6})
     m = cm.get("/api/yo").json()
-    assert m["siguiente_codigo"] == f"VEN12345678-{yy % 100:02d}-0006"
-    pm = cm.post("/api/planillas", json=planilla(m, fecha=f"{yy}-01-10")).json()
-    assert pm["codigo"] == f"VEN12345678-{yy % 100:02d}-0006"
+    assert m["siguiente_codigo"] == "12345678-000006"
+    assert cm.post("/api/planillas", json=planilla(m)).json()["codigo"] == "12345678-000006"
     assert cm.patch("/api/yo", json={"siguiente_correlativo": 3}).status_code == 400
 
 
 def test_datos_editables_en_la_planilla(nuevo_cliente):
     c = nuevo_cliente()
     u = registrar(c, "pablo", nombres="Pablo M")
-    # Sin tipo de planilla no se puede guardar
+    # El tipo de planilla es opcional
     r = c.post("/api/planillas", json=planilla(u))
-    assert r.status_code == 400 and "tipo de planilla" in r.json()["detail"]
+    assert r.status_code == 201 and r.json()["tipo_planilla"] == ""
     p = c.post("/api/planillas", json=planilla(u, tipo_planilla="adm", nombres="machacca agreda pablo",
                                                ceco_desc="Contabilidad")).json()
-    assert p["codigo"] == "ADM42014716-26-0001" and p["nombres"] == "MACHACCA AGREDA PABLO"
+    assert p["codigo"] == "42014716-000002" and p["nombres"] == "MACHACCA AGREDA PABLO" and p["tipo_planilla"] == "ADM"
 
 
 def test_privacidad_y_consolidado(nuevo_cliente):
@@ -152,16 +149,16 @@ def test_privacidad_y_consolidado(nuevo_cliente):
     assert ub["es_admin"] is False
     pa = a.post("/api/planillas", json=planilla(ua, tipo_planilla="ADM")).json()
     pb = b.post("/api/planillas", json=planilla(ub, tipo_planilla="VEN")).json()
-    assert pb["codigo"] == "VEN22222222-26-0001"
+    assert pb["codigo"] == "22222222-000001"
     assert b.get(f"/api/planillas/{pa['id']}").status_code == 404
     assert b.put(f"/api/planillas/{pa['id']}", json=planilla(ub, tipo_planilla="VEN")).status_code == 404
     assert b.get("/api/admin/planillas").status_code == 403
     assert b.post("/api/admin/empleados", files={"archivo": ("b.xlsx", base_excel())}).status_code == 403
     assert len(a.get("/api/admin/planillas").json()["planillas"]) == 2
-    assert len(a.get("/api/admin/planillas?q=VEN2222").json()["planillas"]) == 1
+    assert len(a.get("/api/admin/planillas?q=22222222-0000").json()["planillas"]) == 1
     cons = a.get("/api/admin/consolidado.xlsx")
     ws = load_workbook(io.BytesIO(cons.content)).active
-    assert ws.max_row == 5 and ws["A2"].value.endswith("-26-0001")
+    assert ws.max_row == 5 and ws["A2"].value.endswith("-000001")
 
 
 def test_correlativos_concurrentes_sin_duplicados(nuevo_cliente):
@@ -223,3 +220,37 @@ def test_admin_usuarios_empresas_tope(nuevo_cliente):
     assert j.post("/api/planillas", json=planilla(uj)).json()["tope_diario"] == 46.5
     assert a.patch(f"/api/admin/usuarios/{uj['id']}", json={"activo": False}).status_code == 200
     assert j.get("/api/yo").status_code == 401
+
+
+def test_tope_49_20_avisa_pero_permite_guardar(nuevo_cliente, firma_png):
+    c = nuevo_cliente()
+    u = registrar(c, "pablo", nombres="Pablo")
+    assert c.get("/api/ajustes").json()["tope_diario"] == 49.2
+    lineas = [
+        {"fecha": "2026-01-10", "motivo": "Cierre contable enero", "origen": "Oficina", "destino": "Casa", "monto": 49.20},
+        {"fecha": "2026-01-11", "motivo": "Cierre contable enero", "origen": "Oficina", "destino": "Casa", "monto": 49.21},
+    ]
+    r = c.post("/api/planillas", json=planilla(u, lineas))
+    assert r.status_code == 201
+    av = [a for a in r.json()["advertencias"] if "tope" in a]
+    assert len(av) == 1 and "11-01-2026" in av[0] and "49.20" in av[0]
+    c.put("/api/yo/firma", files={"archivo": ("f.jpg", firma_png, "image/jpeg")})
+    assert c.get(f"/api/planillas/{r.json()['id']}/pdf").status_code == 200
+
+
+def test_modo_individual_sin_inicio_de_sesion(nuevo_cliente, monkeypatch):
+    from planilla.config import settings
+    monkeypatch.setattr(settings, "modo_individual", True)
+    c = nuevo_cliente()
+    assert c.get("/api/estado").json()["modo"] == "individual"
+    yo = c.get("/api/yo").json()  # sin login
+    assert yo["usuario"] == "local" and yo["es_admin"] is True
+    assert c.post("/api/admin/empleados", files={"archivo": ("b.xlsx", base_excel())}).status_code == 200
+    u = c.patch("/api/yo", json={"dni": "42014716"}).json()
+    assert u["siguiente_codigo"] == "42014716-000001"
+    d = c.get("/api/empleados/42014716").json()
+    u = c.patch("/api/yo", json={k: d[k] for k in ("nombres", "ceco", "ceco_desc", "cargo", "empresa_id")}).json()
+    p = c.post("/api/planillas", json=planilla(u)).json()
+    assert p["codigo"] == "42014716-000001"
+    assert len(c.get("/api/planillas").json()) == 1
+    assert c.get("/api/admin/consolidado.xlsx").status_code == 200

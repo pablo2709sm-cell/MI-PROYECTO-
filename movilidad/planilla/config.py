@@ -28,6 +28,8 @@ class Settings:
     registro_abierto: bool
     sesion_horas: int
     cookie_segura: bool
+    # Modo individual: una sola persona usa el programa en su PC, sin inicio de sesión.
+    modo_individual: bool
 
 
 def load_settings() -> Settings:
@@ -39,6 +41,7 @@ def load_settings() -> Settings:
         registro_abierto=_si("REGISTRO_ABIERTO", "si"),
         sesion_horas=max(1, _int("SESION_HORAS", 12)),
         cookie_segura=_si("COOKIE_SEGURA", "no"),
+        modo_individual=(os.getenv("MODO") or "multiusuario").strip().lower() == "individual",
     )
 
 

@@ -7,8 +7,26 @@ Cada trabajador entra con su usuario y contraseña, registra sus desplazamientos
 **PDF** y **Excel** (formato ejecutivo) con su **firma** (imagen) y un **número de planilla único**:
 
 ```
-TIPO PLANILLA + DNI - últimos 2 dígitos del año - número      →      ADM42014716-26-0001
+DNI - número de 6 dígitos      →      42014716-000001
 ```
+
+## Programa para Windows (`PlanillasMovilidad.exe`)
+
+Versión **individual**: una sola persona la usa en su PC, **sin instalar Python** y sin inicio de sesión.
+Solo se abre en ese equipo (nadie más de la red puede entrar).
+
+**Descargar:** en GitHub → pestaña **Actions** → *Generar PlanillasMovilidad.exe* → la ejecución más reciente
+(en verde) → sección **Artifacts** → `PlanillasMovilidad-Windows` (un .zip con el `.exe` y `LEEME.txt`).
+Se genera solo cada vez que cambia la carpeta `movilidad/`.
+
+**Usar:** copia `PlanillasMovilidad.exe` a una carpeta (p. ej. `C:\PlanillasMovilidad`) y dale doble clic. Si Windows muestra
+"Windows protegió su PC": *Más información* → *Ejecutar de todas formas*. Los datos quedan en la carpeta `data` junto
+al `.exe`; para actualizar el programa reemplaza solo el `.exe`.
+
+**Generarlo a mano** (en una PC con Windows y Python): `pip install -r requirements-exe.txt` y `pyinstaller PlanillasMovilidad.spec`
+(queda en `dist/`).
+
+La versión **multiusuario** (con inicio de sesión y panel de RRHH) sigue disponible con `iniciar.bat`, descrita abajo.
 
 ## Funciones
 
@@ -17,16 +35,15 @@ TIPO PLANILLA + DNI - últimos 2 dígitos del año - número      →      ADM42
   de la **base de trabajadores** los apellidos y nombres, tipo de planilla, cargo, empresa, CECO y centro de costo.
   Todos los datos se pueden **editar** después; si el DNI no está en la base, se ingresan **a mano**.
 - **Mi perfil**: datos del trabajador y **firma** (PNG/JPG; se quita el fondo blanco y se recortan los márgenes automáticamente).
-- **N° de planilla**: `TIPO + DNI - AA - NNNN`. El número es una secuencia propia de cada DNI en cada año
-  (vuelve a 0001 cada año), se asigna al guardar, nunca se repite y **no se reutiliza** aunque la planilla se elimine.
-  El DNI, el tipo de planilla y el año no se pueden cambiar después de creada la planilla (para eso se elimina y se crea otra).
-  Si ya emitías planillas este año, en *Mi perfil* indica el siguiente número.
+- **N° de planilla**: `DNI-000001`. El número es una secuencia propia de cada DNI, se asigna al guardar, nunca se repite
+  y **no se reutiliza** aunque la planilla se elimine. El DNI no se puede cambiar después de creada la planilla
+  (para eso se elimina y se crea otra). Si ya emitías planillas, en *Mi perfil* indica el siguiente número.
 - **Nueva planilla**: fecha, motivo, origen, destino y monto por viaje. El *total del día* y el *total* se calculan solos.
   Botones *Agregar fila*, *Agregar regreso* (invierte origen y destino) y *Duplicar*.
 - **Revisión automática** (criterios de la hoja "INCORRECTO" del modelo):
   - No se puede guardar sin fecha, motivo, origen, destino o importe por viaje.
   - Aviso si el motivo es genérico ("MOVILIDAD", "TAXI", ...).
-  - Aviso si el total de un día supera el **tope diario** (4% de la RMV).
+  - Si el total de un día supera el **tope diario (S/ 49.20)** se muestra un **aviso**, pero se puede guardar y descargar normalmente.
   - No se puede descargar sin firma.
 - **Descargar PDF / Excel** en formato ejecutivo: encabezado con logo y N° de planilla, bloque de datos del trabajador
   (cargo, CECO, periodo), detalle numerado, días que exceden el tope en rojo, total en letras ("SON: ..."), firmas del
@@ -40,7 +57,7 @@ TIPO PLANILLA + DNI - últimos 2 dígitos del año - número      →      ADM42
   > La base contiene datos personales: se guarda solo en `data/` y **no** debe subirse al repositorio.
 - **Usuarios**: crea cuentas, cambia datos, contraseñas, rol, activa o desactiva cuentas y ajusta el siguiente correlativo.
 - **Empresas**: razón social, RUC y **logo** (aparece en la planilla). Vienen cargadas INTEGRA RETAIL S.A.C. e INTEGRA RETAIL SELVA S.A.C.
-- **Tope diario**: por defecto S/ 45.00. Cada planilla guarda el tope vigente al crearla.
+- **Tope diario**: por defecto S/ 49.20. Cada planilla guarda el tope vigente al crearla.
 
 ## Instalación en tu PC (Windows)
 
