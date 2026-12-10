@@ -58,6 +58,46 @@ function opcionesEmpresas(sel, soloActivas = true) {
     .map(e => `<option value="${e.id}" ${e.id === sel ? "selected" : ""}>${esc(e.razon_social)} - ${esc(e.ruc)}</option>`).join("");
 }
 
+/* Busca el DNI en la base de trabajadores y llena los campos del formulario (quedan editables). */
+async function buscarDni(dni, form, { soloVacios = false } = {}) {
+  dni = String(dni || "").trim();
+  const msg = $(".dni-msg", form);
+  if (!dni) return null;
+  try {
+    const d = await api(`/api/empleados/${encodeURIComponent(dni)}`);
+    for (const k of ["nombres", "tipo_planilla", "cargo", "ceco", "ceco_desc"]) {
+      const el = form.querySelector(`[name=${k}]`);
+      if (el && d[k] && (!soloVacios || !el.value)) el.value = d[k];
+    }
+    const emp = form.querySelector("[name=empresa_id]");
+    if (emp && d.empresa_id) emp.value = d.empresa_id;
+    if (msg) {
+      msg.className = "dni-msg ok";
+      msg.textContent = `✓ Datos cargados de la base${d.sede ? " · " + d.sede : ""}${d.cesado ? " · ATENCIÓN: trabajador cesado" : ""}. Puedes editarlos.`;
+    }
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+    return d;
+  } catch (e) {
+    if (msg) { msg.className = "dni-msg no"; msg.textContent = e.message; }
+    return null;
+  }
+}
+
+function campoDni(valor, { readonly = false, requerido = true } = {}) {
+  return `<label>D.N.I.<div class="fila" style="flex-wrap:nowrap">
+      <input name="dni" value="${esc(valor)}" inputmode="numeric" maxlength="12" ${readonly ? "readonly" : ""} ${requerido ? "required" : ""}>
+      ${readonly ? "" : `<button type="button" class="btn" data-buscar-dni>Buscar</button>`}</div>
+    <span class="dni-msg"></span></label>`;
+}
+
+function activarDni(form, opciones) {
+  const inp = form.querySelector("[name=dni]"), btn = form.querySelector("[data-buscar-dni]");
+  if (!inp || !btn) return;
+  btn.onclick = () => buscarDni(inp.value, form, opciones);
+  inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); btn.click(); } });
+  inp.addEventListener("change", () => { if (/^[0-9]{8,12}$/.test(inp.value.trim())) btn.click(); });
+}
+
 async function cargarSesion() {
   S.yo = await api("/api/yo");
   const [emp, aj] = await Promise.all([api("/api/empresas"), api("/api/ajustes")]);
@@ -74,7 +114,7 @@ const rutas = [
   [/^#\/planilla\/nueva$/, () => vEditor(null)],
   [/^#\/planilla\/(\d+)$/, m => vEditor(Number(m[1]))],
   [/^#\/perfil$/, vPerfil],
-  [/^#\/admin\/(planillas|usuarios|empresas|ajustes)$/, m => vAdmin(m[1])],
+  [/^#\/admin\/(planillas|usuarios|base|empresas|ajustes)$/, m => vAdmin(m[1])],
 ];
 
 async function router() {
@@ -114,8 +154,9 @@ async function vLogin() {
         <label>Usuario<input name="usuario" autocomplete="username" required autofocus></label>
         <label>Contraseña<input name="password" type="password" autocomplete="${modo === "registro" ? "new-password" : "current-password"}" required ${modo === "registro" ? 'minlength="8"' : ""}></label>
         ${modo === "registro" ? `
-          <label>Apellidos y nombres<input name="nombres" required minlength="3"></label>
-          <label>DNI<input name="dni" inputmode="numeric" pattern="[0-9]{8,12}"></label>` : ""}
+          <label>D.N.I.<input name="dni" inputmode="numeric" maxlength="12" required></label>
+          <label>Apellidos y nombres <span class="muted small" style="font-weight:400">(solo si tu DNI no está registrado en RRHH)</span>
+            <input name="nombres"></label>` : ""}
         <button class="btn primary" type="submit">${modo === "registro" ? "Crear cuenta" : "Ingresar"}</button>
         ${!est.registro_abierto && est.hay_usuarios ? `<p class="muted small">¿No tienes cuenta? Pídela a RRHH.</p>` : ""}
       </form>
@@ -141,6 +182,7 @@ function faltantesPerfil() {
   if (!S.yo.nombres) f.push("apellidos y nombres");
   if (!S.yo.dni) f.push("DNI");
   if (!S.yo.ceco) f.push("CECO");
+  if (!S.yo.tipo_planilla) f.push("tipo de planilla");
   if (!S.yo.tiene_firma) f.push("firma");
   return f;
 }
@@ -154,13 +196,13 @@ async function vMisPlanillas() {
     <div class="card">
       <div class="fila entre" style="margin-bottom:12px">
         <div><h2 style="margin:0">Mis planillas</h2>
-          <p class="muted small">Siguiente correlativo: <b>${corr(S.yo.siguiente_correlativo)}</b> · ${lista.length} planilla(s) · S/ ${money(total)}</p></div>
+          <p class="muted small">Siguiente N°: <b>${esc(S.yo.siguiente_codigo || "— (completa DNI y tipo de planilla en Mi perfil)")}</b> · ${lista.length} planilla(s) · S/ ${money(total)}</p></div>
         <a class="btn primary" href="#/planilla/nueva">+ Nueva planilla</a>
       </div>
       ${lista.length ? `<div class="tabla-wrap"><table>
-        <thead><tr><th>Correlativo</th><th>Emisión</th><th>Periodo</th><th>Empresa</th><th>CECO</th><th class="num">Viajes</th><th class="num">Total S/</th><th></th></tr></thead>
+        <thead><tr><th>N° de planilla</th><th>Emisión</th><th>Periodo</th><th>Empresa</th><th>CECO</th><th class="num">Viajes</th><th class="num">Total S/</th><th></th></tr></thead>
         <tbody>${lista.map(p => `<tr class="clic" data-id="${p.id}">
-          <td class="mono">${p.correlativo_txt}</td><td>${fechaTxt(p.fecha_emision)}</td>
+          <td class="mono">${esc(p.codigo)}</td><td>${fechaTxt(p.fecha_emision)}</td>
           <td>${fechaTxt(p.desde)}${p.hasta !== p.desde ? " al " + fechaTxt(p.hasta) : ""}</td>
           <td>${esc(p.empresa)}</td><td>${esc(p.ceco)}</td><td class="num">${p.lineas_count}</td>
           <td class="num mono">${money(p.total)}</td>
@@ -183,12 +225,12 @@ async function vEditor(id) {
   const tope = p ? p.tope_diario : S.tope;
   let lineas = p ? p.lineas.map(l => ({ ...l })) :
     [{ fecha: hoy(), motivo: "", origen: "", destino: "", monto: "" }];
+  const fuente = p || S.yo;
   const cab = {
-    empresa_id: p ? p.empresa_id : (S.yo.empresa_id || S.empresas[0]?.id),
-    ceco: p ? p.ceco : S.yo.ceco,
+    dni: fuente.dni, nombres: fuente.nombres, tipo_planilla: fuente.tipo_planilla, cargo: fuente.cargo,
+    empresa_id: fuente.empresa_id || S.empresas[0]?.id, ceco: fuente.ceco, ceco_desc: fuente.ceco_desc,
     fecha_emision: p ? p.fecha_emision : hoy(),
   };
-  const nombres = p ? p.nombres : S.yo.nombres, dni = p ? p.dni : S.yo.dni;
   const tieneFirma = p ? p.tiene_firma : S.yo.tiene_firma;
 
   vista.innerHTML = `
@@ -198,23 +240,28 @@ async function vEditor(id) {
         ${p ? `<button class="btn" id="b-pdf" ${tieneFirma ? "" : "disabled title='Falta la firma'"}>Descargar PDF</button>
                <button class="btn" id="b-xl" ${tieneFirma ? "" : "disabled title='Falta la firma'"}>Descargar Excel</button>` : ""}
         ${!ro && p ? `<button class="btn peligro" id="b-del">Eliminar</button>` : ""}
-        ${!ro ? `<button class="btn primary" id="b-save">${p ? "Guardar cambios" : "Guardar y asignar correlativo"}</button>` : ""}
+        ${!ro ? `<button class="btn primary" id="b-save">${p ? "Guardar cambios" : "Guardar y asignar N°"}</button>` : ""}
       </div>
     </div>
     <div class="card">
       <div class="fila entre" style="margin-bottom:12px">
         <h2 style="margin:0">Planilla de gastos de movilidad por trabajador</h2>
-        <div class="kpi" style="text-align:right"><div class="l">Correlativo</div>
-          <div class="v">${p ? p.correlativo_txt : corr(S.yo.siguiente_correlativo)}</div>
-          ${p ? "" : `<div class="muted small">se asigna al guardar</div>`}</div>
+        <div class="codigo-box"><div class="l">N° de planilla</div>
+          <div class="v" id="codigo">${esc(p ? p.codigo : "…")}</div>
+          ${p ? "" : `<div class="l">se asigna al guardar</div>`}</div>
       </div>
-      <div class="grid">
-        <label>Apellidos y nombres<input value="${esc(nombres)}" readonly></label>
-        <label>D.N.I.<input value="${esc(dni)}" readonly></label>
-        <label>Empresa<select id="c-emp" ${ro ? "disabled" : ""}>${opcionesEmpresas(cab.empresa_id)}</select></label>
-        <label>CECO<input id="c-ceco" value="${esc(cab.ceco)}" ${ro ? "readonly" : ""} required></label>
-        <label>Fecha de emisión<input id="c-fe" type="date" value="${cab.fecha_emision}" ${ro ? "readonly" : ""}></label>
-      </div>
+      <form id="f-cab" class="grid" onsubmit="return false">
+        ${campoDni(cab.dni, { readonly: ro || !!p })}
+        <label>Apellidos y nombres<input name="nombres" value="${esc(cab.nombres)}" ${ro ? "readonly" : ""} required></label>
+        <label>Tipo de planilla<input name="tipo_planilla" value="${esc(cab.tipo_planilla)}" maxlength="5"
+          style="text-transform:uppercase" placeholder="ADM, VEN…" ${ro || p ? "readonly" : ""} required></label>
+        <label>Cargo<input name="cargo" value="${esc(cab.cargo)}" ${ro ? "readonly" : ""}></label>
+        <label>Empresa<select name="empresa_id" ${ro ? "disabled" : ""}>${opcionesEmpresas(cab.empresa_id)}</select></label>
+        <label>CECO<input name="ceco" value="${esc(cab.ceco)}" ${ro ? "readonly" : ""} required></label>
+        <label>Centro de costo<input name="ceco_desc" value="${esc(cab.ceco_desc)}" ${ro ? "readonly" : ""}></label>
+        <label>Fecha de emisión<input name="fecha_emision" type="date" value="${cab.fecha_emision}" ${ro ? "readonly" : ""}></label>
+      </form>
+      ${p && !ro ? `<p class="muted small" style="margin-top:8px">El DNI, el tipo de planilla y el año forman el N° de planilla y no se pueden cambiar.</p>` : ""}
       ${ro ? `<p class="muted small" style="margin-top:8px">Planilla de <b>${esc(p.usuario)}</b> (solo lectura).</p>` : ""}
     </div>
     <div class="card">
@@ -236,6 +283,21 @@ async function vEditor(id) {
     <div class="card"><h3>Revisión</h3><ul class="avisos" id="avisos"></ul></div>`;
 
   const tb = $("#tb");
+  const fCab = $("#f-cab");
+  if (!ro && !p) {
+    activarDni(fCab);
+    let t;
+    const previsualizar = async () => {
+      const dni = fCab.dni.value.trim(), tipo = fCab.tipo_planilla.value.trim(), anio = (fCab.fecha_emision.value || hoy()).slice(0, 4);
+      if (!dni || !tipo) { $("#codigo").textContent = "—"; return; }
+      try {
+        const r = await api(`/api/correlativo?dni=${encodeURIComponent(dni)}&tipo=${encodeURIComponent(tipo)}&anio=${anio}`);
+        $("#codigo").textContent = r.codigo || "—";
+      } catch { $("#codigo").textContent = "—"; }
+    };
+    fCab.addEventListener("input", () => { clearTimeout(t); t = setTimeout(previsualizar, 300); });
+    previsualizar();
+  }
   const pintarFilas = () => {
     tb.innerHTML = lineas.map((l, i) => ro ? `<tr data-i="${i}">
         <td>${fechaTxt(l.fecha)}</td><td>${esc(l.motivo)}</td><td>${esc(l.origen)}</td><td>${esc(l.destino)}</td>
@@ -305,18 +367,19 @@ async function vEditor(id) {
     };
     $("#b-save").onclick = async () => {
       const cuerpo = {
-        empresa_id: Number($("#c-emp").value), ceco: $("#c-ceco").value, fecha_emision: $("#c-fe").value,
+        ...Object.fromEntries(new FormData(fCab)),
+        empresa_id: Number(fCab.empresa_id.value),
         lineas: lineas.map(l => ({ fecha: l.fecha, motivo: l.motivo, origen: l.origen, destino: l.destino, monto: Number(l.monto || 0) })),
       };
       try {
         const r = await api(p ? `/api/planillas/${p.id}` : "/api/planillas", { method: p ? "PUT" : "POST", json: cuerpo });
         if (!p) S.yo = await api("/api/yo");
-        toast(p ? "Cambios guardados." : `Planilla ${r.correlativo_txt} creada.`);
+        toast(p ? "Cambios guardados." : `Planilla ${r.codigo} creada.`);
         if (p) vEditor(p.id); else location.hash = `#/planilla/${r.id}`;
       } catch (e) { toast(e.message, true); }
     };
     if (p) $("#b-del").onclick = async () => {
-      if (!confirm(`¿Eliminar la planilla ${p.correlativo_txt}? El correlativo no se volverá a usar.`)) return;
+      if (!confirm(`¿Eliminar la planilla ${p.codigo}? Ese número no se volverá a usar.`)) return;
       try { await api(`/api/planillas/${p.id}`, { method: "DELETE" }); toast("Planilla eliminada."); location.hash = "#/planillas"; }
       catch (e) { toast(e.message, true); }
     };
@@ -335,13 +398,17 @@ async function vPerfil() {
   vista.innerHTML = `
     <div class="card">
       <h2>Mis datos</h2>
+      <p class="muted small" style="margin:-6px 0 12px">Escribe tu DNI y pulsa <b>Buscar</b> para traer tus datos de la base de RRHH. Puedes corregirlos si hace falta.</p>
       <form id="f-datos" class="grid">
+        ${campoDni(y.dni)}
         <label>Apellidos y nombres<input name="nombres" value="${esc(y.nombres)}" required></label>
-        <label>D.N.I.<input name="dni" value="${esc(y.dni)}" inputmode="numeric" pattern="[0-9]{8,12}"></label>
-        <label>CECO (centro de costo)<input name="ceco" value="${esc(y.ceco)}"></label>
+        <label>Tipo de planilla<input name="tipo_planilla" value="${esc(y.tipo_planilla)}" maxlength="5" style="text-transform:uppercase" placeholder="ADM, VEN…"></label>
+        <label>Cargo<input name="cargo" value="${esc(y.cargo)}"></label>
         <label>Empresa<select name="empresa_id">${opcionesEmpresas(y.empresa_id)}</select></label>
-        <label>Siguiente correlativo<input name="siguiente_correlativo" type="number" min="1" value="${y.siguiente_correlativo}">
-          <span class="muted small" style="font-weight:400">Si ya emitías planillas, pon el número que sigue (ej. 6 si la última fue 0005).</span></label>
+        <label>CECO<input name="ceco" value="${esc(y.ceco)}"></label>
+        <label>Centro de costo<input name="ceco_desc" value="${esc(y.ceco_desc)}"></label>
+        <label>Siguiente N° en ${y.anio}<input name="siguiente_correlativo" type="number" min="1" value="${y.siguiente_correlativo}">
+          <span class="muted small" style="font-weight:400">Próxima planilla: <b>${esc(y.siguiente_codigo || "—")}</b>. Si ya emitiste planillas este año, pon el número que sigue.</span></label>
         <div style="align-self:end"><button class="btn primary">Guardar datos</button></div>
       </form>
     </div>
@@ -367,6 +434,7 @@ async function vPerfil() {
         <div style="align-self:end"><button class="btn">Cambiar contraseña</button></div>
       </form>
     </div>`;
+  activarDni($("#f-datos"));
   $("#f-datos").onsubmit = async ev => {
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(ev.target));
@@ -399,22 +467,23 @@ async function vAdmin(tab) {
   if (!S.yo.es_admin) { location.hash = "#/planillas"; return; }
   S.empresas = await api("/api/empresas");
   vista.innerHTML = `<div class="tabs">
-      ${[["planillas", "Planillas"], ["usuarios", "Usuarios"], ["empresas", "Empresas"], ["ajustes", "Tope diario"]]
+      ${[["planillas", "Planillas"], ["usuarios", "Usuarios"], ["base", "Base de trabajadores"], ["empresas", "Empresas"], ["ajustes", "Tope diario"]]
         .map(([k, t]) => `<a href="#/admin/${k}" class="${tab === k ? "activo" : ""}">${t}</a>`).join("")}
     </div><div id="adm"></div>`;
-  await ({ planillas: aPlanillas, usuarios: aUsuarios, empresas: aEmpresas, ajustes: aAjustes })[tab]($("#adm"));
+  await ({ planillas: aPlanillas, usuarios: aUsuarios, base: aBase, empresas: aEmpresas, ajustes: aAjustes })[tab]($("#adm"));
 }
 
-const filtrosAdmin = { q: "", usuario_id: "", empresa_id: "", ceco: "", desde: "", hasta: "" };
+const filtrosAdmin = { q: "", usuario_id: "", empresa_id: "", tipo: "", ceco: "", desde: "", hasta: "" };
 async function aPlanillas(el) {
   const usuarios = await api("/api/admin/usuarios");
   el.innerHTML = `<div class="card">
       <form id="f-filtro" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-        <label>Buscar<input name="q" placeholder="Nombre, DNI o usuario" value="${esc(filtrosAdmin.q)}"></label>
+        <label>Buscar<input name="q" placeholder="Nombre, DNI o N° de planilla" value="${esc(filtrosAdmin.q)}"></label>
         <label>Trabajador<select name="usuario_id"><option value="">Todos</option>${usuarios.map(u =>
           `<option value="${u.id}" ${String(u.id) === filtrosAdmin.usuario_id ? "selected" : ""}>${esc(u.nombres || u.usuario)}</option>`).join("")}</select></label>
         <label>Empresa<select name="empresa_id"><option value="">Todas</option>${S.empresas.map(e =>
           `<option value="${e.id}" ${String(e.id) === filtrosAdmin.empresa_id ? "selected" : ""}>${esc(e.razon_social)}</option>`).join("")}</select></label>
+        <label>Tipo planilla<input name="tipo" value="${esc(filtrosAdmin.tipo)}" maxlength="5" style="text-transform:uppercase"></label>
         <label>CECO<input name="ceco" value="${esc(filtrosAdmin.ceco)}"></label>
         <label>Emisión desde<input type="date" name="desde" value="${filtrosAdmin.desde}"></label>
         <label>Emisión hasta<input type="date" name="hasta" value="${filtrosAdmin.hasta}"></label>
@@ -430,10 +499,10 @@ async function aPlanillas(el) {
           <div class="kpi"><div class="l">Total</div><div class="v">S/ ${money(r.total)}</div></div></div>
         <button class="btn primary" id="b-cons">Exportar consolidado Excel</button>
       </div>
-      ${r.planillas.length ? `<div class="tabla-wrap"><table><thead><tr><th>Trabajador</th><th>DNI</th><th>Correlativo</th><th>Emisión</th>
+      ${r.planillas.length ? `<div class="tabla-wrap"><table><thead><tr><th>Trabajador</th><th>DNI</th><th>N° de planilla</th><th>Emisión</th>
         <th>Periodo</th><th>Empresa</th><th>CECO</th><th class="num">Total S/</th><th>Firma</th><th></th></tr></thead><tbody>
         ${r.planillas.map(p => `<tr class="clic" data-id="${p.id}"><td>${esc(p.nombres)}<div class="muted small">${esc(p.usuario)}</div></td>
-          <td>${esc(p.dni)}</td><td class="mono">${p.correlativo_txt}</td><td>${fechaTxt(p.fecha_emision)}</td>
+          <td>${esc(p.dni)}</td><td class="mono">${esc(p.codigo)}</td><td>${fechaTxt(p.fecha_emision)}</td>
           <td>${fechaTxt(p.desde)}${p.hasta !== p.desde ? " al " + fechaTxt(p.hasta) : ""}</td><td>${esc(p.empresa)}</td><td>${esc(p.ceco)}</td>
           <td class="num mono">${money(p.total)}</td><td><span class="chip ${p.tiene_firma ? "ok" : "no"}">${p.tiene_firma ? "Sí" : "No"}</span></td>
           <td class="num"><button class="btn chico" data-pdf="${p.id}">PDF</button> <button class="btn chico" data-xl="${p.id}">Excel</button></td></tr>`).join("")}
@@ -460,24 +529,28 @@ async function aUsuarios(el) {
       <div class="fila entre" style="margin-bottom:12px"><h2 style="margin:0">Usuarios</h2>
         <button class="btn primary" id="b-nuevo">+ Nuevo usuario</button></div>
       <div id="form-u"></div>
-      <div class="tabla-wrap"><table><thead><tr><th>Usuario</th><th>Apellidos y nombres</th><th>DNI</th><th>CECO</th>
-        <th>Sig. correlativo</th><th class="num">Planillas</th><th>Firma</th><th>Rol</th><th>Estado</th></tr></thead><tbody>
+      <div class="tabla-wrap"><table><thead><tr><th>Usuario</th><th>Apellidos y nombres</th><th>DNI</th><th>Tipo</th><th>CECO</th>
+        <th>Siguiente N°</th><th class="num">Planillas</th><th>Firma</th><th>Rol</th><th>Estado</th></tr></thead><tbody>
         ${usuarios.map(u => `<tr class="clic" data-id="${u.id}"><td>${esc(u.usuario)}</td><td>${esc(u.nombres)}</td><td>${esc(u.dni)}</td>
-          <td>${esc(u.ceco)}</td><td class="mono">${corr(u.siguiente_correlativo)}</td><td class="num">${u.planillas}</td>
+          <td>${esc(u.tipo_planilla)}</td><td>${esc(u.ceco)}</td><td class="mono">${esc(u.siguiente_codigo || "—")}</td><td class="num">${u.planillas}</td>
           <td><span class="chip ${u.tiene_firma ? "ok" : "no"}">${u.tiene_firma ? "Sí" : "No"}</span></td>
           <td>${u.es_admin ? "RRHH" : "Trabajador"}</td><td><span class="chip ${u.activo ? "ok" : "no"}">${u.activo ? "Activo" : "Inactivo"}</span></td></tr>`).join("")}
       </tbody></table></div></div>`;
   const form = u => {
-    const nuevo = !u; u = u || { usuario: "", nombres: "", dni: "", ceco: "", empresa_id: S.empresas[0]?.id, siguiente_correlativo: 1, es_admin: false, activo: true };
+    const nuevo = !u; u = u || { usuario: "", nombres: "", dni: "", tipo_planilla: "", cargo: "", ceco: "", ceco_desc: "", empresa_id: S.empresas[0]?.id,
+      siguiente_correlativo: 1, anio: new Date().getFullYear(), es_admin: false, activo: true };
     $("#form-u").innerHTML = `<form id="f-u" class="card" style="margin-bottom:14px;display:grid;gap:12px">
       <h3 style="margin:0">${nuevo ? "Nuevo usuario" : "Editar " + esc(u.usuario)}</h3>
       <div class="grid">
-        <label>Usuario<input name="usuario" value="${esc(u.usuario)}" ${nuevo ? "required" : "readonly"}></label>
-        <label>Apellidos y nombres<input name="nombres" value="${esc(u.nombres)}" required></label>
-        <label>DNI<input name="dni" value="${esc(u.dni)}" inputmode="numeric"></label>
-        <label>CECO<input name="ceco" value="${esc(u.ceco)}"></label>
+        ${campoDni(u.dni)}
+        <label>Usuario<input name="usuario" value="${esc(u.usuario)}" ${nuevo ? "required" : "readonly"} placeholder="ej. el mismo DNI"></label>
+        <label>Apellidos y nombres<input name="nombres" value="${esc(u.nombres)}"></label>
+        <label>Tipo de planilla<input name="tipo_planilla" value="${esc(u.tipo_planilla)}" maxlength="5" style="text-transform:uppercase"></label>
+        <label>Cargo<input name="cargo" value="${esc(u.cargo)}"></label>
         <label>Empresa<select name="empresa_id">${opcionesEmpresas(u.empresa_id, false)}</select></label>
-        <label>Siguiente correlativo<input name="siguiente_correlativo" type="number" min="1" value="${u.siguiente_correlativo}"></label>
+        <label>CECO<input name="ceco" value="${esc(u.ceco)}"></label>
+        <label>Centro de costo<input name="ceco_desc" value="${esc(u.ceco_desc)}"></label>
+        <label>Siguiente N° en ${u.anio}<input name="siguiente_correlativo" type="number" min="1" value="${u.siguiente_correlativo}"></label>
         <label>${nuevo ? "Contraseña inicial" : "Nueva contraseña (opcional)"}<input name="password" type="text" minlength="8" ${nuevo ? "required" : ""} autocomplete="off"></label>
       </div>
       <div class="fila">
@@ -487,12 +560,19 @@ async function aUsuarios(el) {
       <div class="fila"><button class="btn primary">${nuevo ? "Crear usuario" : "Guardar"}</button><button type="button" class="btn" id="b-cancel">Cancelar</button></div>
     </form>`;
     $("#b-cancel").onclick = () => { $("#form-u").innerHTML = ""; };
+    activarDni($("#f-u"));
+    if (nuevo) $("#f-u").dni.addEventListener("input", ev => {
+      const us = $("#f-u").usuario;
+      if (!us.dataset.tocado) us.value = ev.target.value.trim();
+    });
+    $("#f-u").usuario.addEventListener("input", ev => { ev.target.dataset.tocado = "1"; });
     $("#f-u").onsubmit = async ev => {
       ev.preventDefault();
       const f = ev.target, d = Object.fromEntries(new FormData(f));
       d.empresa_id = Number(d.empresa_id); d.siguiente_correlativo = Number(d.siguiente_correlativo);
       d.es_admin = f.es_admin.checked; d.activo = f.activo.checked;
       if (!d.password) delete d.password;
+      if (!d.nombres) delete d.nombres;
       if (!nuevo) delete d.usuario;
       try {
         await api(nuevo ? "/api/admin/usuarios" : `/api/admin/usuarios/${u.id}`, { method: nuevo ? "POST" : "PATCH", json: d });
@@ -503,6 +583,54 @@ async function aUsuarios(el) {
   };
   $("#b-nuevo").onclick = () => form(null);
   $$("tr.clic", el).forEach(tr => tr.onclick = () => form(usuarios.find(u => u.id === Number(tr.dataset.id))));
+}
+
+async function aBase(el) {
+  const r = await api("/api/admin/empleados");
+  el.innerHTML = `<div class="card">
+      <h2>Base de trabajadores</h2>
+      <p class="muted small" style="margin-bottom:12px">Se usa para completar automáticamente nombres, tipo de planilla, cargo, empresa y CECO
+        al escribir un DNI. Sube el Excel de RRHH (debe tener las columnas <b>D.N.I.</b>, <b>APELLIDOS Y NOMBRES</b>, <b>TIPO PLANILLA</b>,
+        <b>EMP ACTUAL</b>, <b>CODIGO CECO</b>, <b>DESCRIPCIÓN CENTRO DE COSTO</b> y <b>CARGO EN IR</b>). Al subir un archivo nuevo se reemplaza la base completa.</p>
+      <div class="kpis" style="margin-bottom:14px">
+        <div class="kpi"><div class="l">Trabajadores</div><div class="v">${r.total.toLocaleString("es-PE")}</div></div>
+        <div class="kpi"><div class="l">Cesados</div><div class="v">${r.cesados.toLocaleString("es-PE")}</div></div>
+        <div class="kpi"><div class="l">Actualizada</div><div class="v" style="font-size:15px">${r.actualizado ? fechaTxt(r.actualizado) : "—"}</div>
+          <div class="muted small">${esc(r.archivo || "")}</div></div>
+      </div>
+      <form id="f-base" class="fila">
+        <input type="file" name="archivo" accept=".xlsx,.xlsm" required style="max-width:360px">
+        <button class="btn primary">Cargar / actualizar base</button>
+      </form>
+    </div>
+    <div class="card">
+      <label style="max-width:380px">Buscar en la base<input id="q-base" placeholder="DNI o apellidos"></label>
+      <div id="res-base" style="margin-top:12px"></div>
+    </div>`;
+  $("#f-base").onsubmit = async ev => {
+    ev.preventDefault();
+    const btn = $("button", ev.target); btn.disabled = true; btn.textContent = "Cargando…";
+    const fd = new FormData(); fd.append("archivo", ev.target.archivo.files[0]);
+    try {
+      const x = await api("/api/admin/empleados", { method: "POST", form: fd });
+      toast(`Base actualizada: ${x.importados} trabajadores (${x.cesados} cesados).`); aBase(el);
+    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Cargar / actualizar base"; }
+  };
+  let t;
+  $("#q-base").oninput = ev => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      const q = ev.target.value.trim();
+      if (q.length < 3) { $("#res-base").innerHTML = ""; return; }
+      const x = await api(`/api/admin/empleados?q=${encodeURIComponent(q)}`);
+      $("#res-base").innerHTML = x.resultados.length ? `<div class="tabla-wrap"><table><thead><tr><th>DNI</th><th>Apellidos y nombres</th>
+        <th>Tipo</th><th>Empresa</th><th>CECO</th><th>Cargo</th><th>Estado</th></tr></thead><tbody>
+        ${x.resultados.map(e => `<tr><td>${esc(e.dni)}</td><td>${esc(e.nombres)}</td><td>${esc(e.tipo_planilla)}</td><td>${esc(e.empresa)}</td>
+          <td>${esc(e.ceco)} <span class="muted small">${esc(e.ceco_desc)}</span></td><td>${esc(e.cargo)}</td>
+          <td><span class="chip ${e.cesado ? "no" : "ok"}">${e.cesado ? "Cesado" : "Activo"}</span></td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="vacio">Sin resultados.</div>`;
+    }, 300);
+  };
 }
 
 async function aEmpresas(el) {

@@ -84,3 +84,8 @@ tr.clic { cursor: pointer; } tr.clic:hover { background: color-mix(in srgb, var(
 .kpi .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .kpi .l { font-size: 12px; color: var(--muted); text-transform: uppercase; }
 @media (max-width: 700px) { main { padding: 12px; } .topbar { padding: 10px 12px; } }
+.dni-msg { font-weight: 400; font-size: 12px; min-height: 0; }
+.dni-msg.ok { color: var(--ok); } .dni-msg.no { color: var(--warn); }
+.codigo-box { background: var(--primary); color: #fff; border-radius: 10px; padding: 8px 16px; text-align: center; min-width: 230px; }
+.codigo-box .l { font-size: 11px; opacity: .85; text-transform: uppercase; letter-spacing: .04em; }
+.codigo-box .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .02em; }

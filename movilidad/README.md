@@ -4,14 +4,23 @@ Aplicación web **multiusuario** para generar la *Planilla de gastos de movilida
 (DS 159-2007-EF, Art. 37 inc. a1) literal V del LIR), con el mismo diseño del modelo de RRHH.
 
 Cada trabajador entra con su usuario y contraseña, registra sus desplazamientos y descarga su planilla en
-**PDF** y **Excel** con su **firma** (imagen) y un **correlativo único propio** (0001, 0002, ...).
+**PDF** y **Excel** (formato ejecutivo) con su **firma** (imagen) y un **número de planilla único**:
+
+```
+TIPO PLANILLA + DNI - últimos 2 dígitos del año - número      →      ADM42014716-26-0001
+```
 
 ## Funciones
 
 **Trabajador**
-- **Mi perfil**: apellidos y nombres, DNI, CECO, empresa y **firma** (PNG/JPG; se quita el fondo blanco y se recortan los márgenes automáticamente).
-- **Correlativo propio**: cada usuario tiene su propia secuencia. Se asigna al guardar la planilla, nunca se repite y
-  **no se reutiliza** aunque la planilla se elimine. Si ya emitías planillas, en *Mi perfil* indica el siguiente número (p. ej. 6 si la última fue 0005).
+- **Autocompletado por DNI**: al escribir un DNI (al registrarse, en *Mi perfil*, en la planilla o en RRHH → Usuarios) se traen
+  de la **base de trabajadores** los apellidos y nombres, tipo de planilla, cargo, empresa, CECO y centro de costo.
+  Todos los datos se pueden **editar** después; si el DNI no está en la base, se ingresan **a mano**.
+- **Mi perfil**: datos del trabajador y **firma** (PNG/JPG; se quita el fondo blanco y se recortan los márgenes automáticamente).
+- **N° de planilla**: `TIPO + DNI - AA - NNNN`. El número es una secuencia propia de cada DNI en cada año
+  (vuelve a 0001 cada año), se asigna al guardar, nunca se repite y **no se reutiliza** aunque la planilla se elimine.
+  El DNI, el tipo de planilla y el año no se pueden cambiar después de creada la planilla (para eso se elimina y se crea otra).
+  Si ya emitías planillas este año, en *Mi perfil* indica el siguiente número.
 - **Nueva planilla**: fecha, motivo, origen, destino y monto por viaje. El *total del día* y el *total* se calculan solos.
   Botones *Agregar fila*, *Agregar regreso* (invierte origen y destino) y *Duplicar*.
 - **Revisión automática** (criterios de la hoja "INCORRECTO" del modelo):
@@ -19,10 +28,16 @@ Cada trabajador entra con su usuario y contraseña, registra sus desplazamientos
   - Aviso si el motivo es genérico ("MOVILIDAD", "TAXI", ...).
   - Aviso si el total de un día supera el **tope diario** (4% de la RMV).
   - No se puede descargar sin firma.
-- **Descargar PDF / Excel** con logo, CECO, correlativo, datos del trabajador, detalle, total, firma y observación.
+- **Descargar PDF / Excel** en formato ejecutivo: encabezado con logo y N° de planilla, bloque de datos del trabajador
+  (cargo, CECO, periodo), detalle numerado, días que exceden el tope en rojo, total en letras ("SON: ..."), firmas del
+  trabajador y de Gerencia, observación legal y pie de página con N° y "Página x de y".
 
 **Administrador (RRHH)**: el primer usuario que se registra queda como administrador.
-- **Planillas**: ve las de todos, con filtros por trabajador, empresa, CECO y fechas. Descarga cada una y exporta un **consolidado en Excel**.
+- **Planillas**: ve las de todos, con filtros por trabajador, N° de planilla, tipo, empresa, CECO y fechas. Descarga cada una y exporta un **consolidado en Excel**.
+- **Base de trabajadores**: sube el Excel de RRHH (columnas `D.N.I.`, `APELLIDOS Y NOMBRES`, `TIPO PLANILLA`, `EMP ACTUAL`,
+  `CODIGO CECO`, `DESCRIPCIÓN CENTRO DE COSTO`, `CARGO EN IR`, `SEDE`, `FECHA CESE`). Cada carga reemplaza la base completa;
+  los cesados se marcan con un aviso. `EMP ACTUAL` se asocia a la empresa registrada con el mismo nombre.
+  > La base contiene datos personales: se guarda solo en `data/` y **no** debe subirse al repositorio.
 - **Usuarios**: crea cuentas, cambia datos, contraseñas, rol, activa o desactiva cuentas y ajusta el siguiente correlativo.
 - **Empresas**: razón social, RUC y **logo** (aparece en la planilla). Vienen cargadas INTEGRA RETAIL S.A.C. e INTEGRA RETAIL SELVA S.A.C.
 - **Tope diario**: por defecto S/ 45.00. Cada planilla guarda el tope vigente al crearla.
@@ -32,7 +47,8 @@ Cada trabajador entra con su usuario y contraseña, registra sus desplazamientos
 1. Instala Python desde <https://www.python.org/downloads/> y marca **"Add python.exe to PATH"**.
 2. Copia la carpeta `movilidad` donde quieras (p. ej. `C:\PlanillasMovilidad`).
 3. Doble clic en **`iniciar.bat`**. La primera vez instala lo necesario (1-2 min). Luego se abre el navegador en <http://127.0.0.1:8001>.
-4. **Crea la primera cuenta**: será la del administrador (RRHH). Luego ve a *RRHH → Empresas* y sube el logo de cada empresa.
+4. **Crea la primera cuenta**: será la del administrador (RRHH).
+5. Ve a *RRHH → Base de trabajadores* y sube el Excel de trabajadores; luego a *RRHH → Empresas* y sube el logo de cada empresa.
 
 La ventana negra muestra la dirección que deben usar **los demás usuarios de la oficina**
 (p. ej. `http://192.168.1.50:8001`). Tu PC debe estar encendida y con la ventana abierta.
@@ -59,6 +75,9 @@ uvicorn planilla.main:app --host 0.0.0.0 --port 8001
 | `REGISTRO_ABIERTO` | `si`: cualquiera crea su cuenta. `no`: solo RRHH crea usuarios | `si` |
 | `SESION_HORAS` | Duración de la sesión | `12` |
 | `COOKIE_SEGURA` | `si` solo cuando se use **HTTPS**. Con http, `no` | `no` |
+
+> **Si instalaste la versión anterior** (correlativo 0001 por usuario): esa base de datos no es compatible.
+> Renombra `data/movilidad.db` (p. ej. a `movilidad_v1.db`) y vuelve a iniciar; la aplicación te lo indicará si lo olvidas.
 
 ## Migrar a tu servidor
 
@@ -117,6 +136,8 @@ planilla/
   models.py      Usuarios, empresas, planillas, líneas y ajustes
   seguridad.py   Contraseñas, sesiones y bloqueo por intentos
   calculos.py    Total por día y validaciones
+  correlativos.py  N° de planilla (TIPO+DNI-AA-NNNN) y contadores por DNI y año
+  empleados.py   Importa la base de trabajadores (Excel) y consulta por DNI
   exportar.py    PDF (reportlab), Excel (openpyxl) y consolidado
   imagenes.py    Procesa firma y logos
   static/        Interfaz web (HTML/CSS/JS sin dependencias)

@@ -38,5 +38,22 @@ def get_db():
 def init_db() -> None:
     from . import models  # noqa: F401  (registra los modelos)
 
+    _verificar_version()
     Base.metadata.create_all(engine)
     models.sembrar_datos_iniciales()
+
+
+class BaseDeDatosAntigua(RuntimeError):
+    pass
+
+
+def _verificar_version() -> None:
+    """La versión 1 (correlativo 0001 por usuario) usa otra estructura de planillas."""
+    from sqlalchemy import inspect
+
+    insp = inspect(engine)
+    if insp.has_table("planillas") and "codigo" not in {c["name"] for c in insp.get_columns("planillas")}:
+        raise BaseDeDatosAntigua(
+            "La base de datos es de la versión anterior (correlativo 0001). Mueve o renombra el archivo "
+            f"{settings.data_dir / 'movilidad.db'} y vuelve a iniciar: se creará una base nueva."
+        )

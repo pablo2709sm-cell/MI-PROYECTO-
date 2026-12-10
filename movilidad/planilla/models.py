@@ -33,12 +33,13 @@ class Usuario(Base):
     nombres: Mapped[str] = mapped_column(String(200), default="")
     dni: Mapped[str] = mapped_column(String(15), default="")
     ceco: Mapped[str] = mapped_column(String(30), default="")
+    ceco_desc: Mapped[str] = mapped_column(String(200), default="")
+    tipo_planilla: Mapped[str] = mapped_column(String(5), default="")
+    cargo: Mapped[str] = mapped_column(String(200), default="")
     empresa_id: Mapped[int | None] = mapped_column(ForeignKey("empresas.id"), nullable=True)
     es_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     firma: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # PNG
-    # Último correlativo usado. El siguiente será ultimo_correlativo + 1; nunca se reutiliza.
-    ultimo_correlativo: Mapped[int] = mapped_column(Integer, default=0)
     creado: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     empresa: Mapped[Empresa | None] = relationship()
@@ -52,18 +53,47 @@ class Sesion(Base):
     expira: Mapped[datetime] = mapped_column(DateTime)
 
 
+class Empleado(Base):
+    """Base de trabajadores cargada por RRHH desde Excel (para autocompletar por DNI)."""
+    __tablename__ = "empleados"
+
+    dni: Mapped[str] = mapped_column(String(15), primary_key=True)
+    nombres: Mapped[str] = mapped_column(String(200), default="")
+    tipo_planilla: Mapped[str] = mapped_column(String(5), default="")
+    empresa: Mapped[str] = mapped_column(String(200), default="")
+    ceco: Mapped[str] = mapped_column(String(30), default="")
+    ceco_desc: Mapped[str] = mapped_column(String(200), default="")
+    cargo: Mapped[str] = mapped_column(String(200), default="")
+    sede: Mapped[str] = mapped_column(String(200), default="")
+    fecha_cese: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class Contador(Base):
+    """Último número usado por DNI y año. El código es TIPO + DNI - AA - NNNN."""
+    __tablename__ = "contadores"
+
+    dni: Mapped[str] = mapped_column(String(15), primary_key=True)
+    anio: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ultimo: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Planilla(Base):
     __tablename__ = "planillas"
-    __table_args__ = (UniqueConstraint("usuario_id", "correlativo", name="uq_planilla_usuario_correlativo"),)
+    __table_args__ = (UniqueConstraint("dni", "anio", "correlativo", name="uq_planilla_dni_anio_numero"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
-    correlativo: Mapped[int] = mapped_column(Integer)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)  # quién la creó
+    codigo: Mapped[str] = mapped_column(String(40), unique=True, index=True)  # ADM42014716-26-0001
+    anio: Mapped[int] = mapped_column(Integer)
+    correlativo: Mapped[int] = mapped_column(Integer)  # número dentro del DNI y año
+    tipo_planilla: Mapped[str] = mapped_column(String(5))
     empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"))
     ceco: Mapped[str] = mapped_column(String(30))
-    # Datos del trabajador tal como estaban al emitir (no cambian si luego edita su perfil)
+    ceco_desc: Mapped[str] = mapped_column(String(200), default="")
+    # Datos del trabajador tal como estaban al emitir
     nombres: Mapped[str] = mapped_column(String(200))
-    dni: Mapped[str] = mapped_column(String(15))
+    dni: Mapped[str] = mapped_column(String(15), index=True)
+    cargo: Mapped[str] = mapped_column(String(200), default="")
     fecha_emision: Mapped[date] = mapped_column(Date)
     tope_diario: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
