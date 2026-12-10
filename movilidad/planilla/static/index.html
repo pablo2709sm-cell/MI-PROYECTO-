@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planillas de Movilidad</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar hidden" id="topbar">
+    <div class="brand">
+      <div class="logo">M</div>
+      <div><h1>Planillas de Movilidad</h1><p class="muted small" id="quien"></p></div>
+    </div>
+    <nav class="nav" id="nav">
+      <a href="#/planillas" data-r="planillas">Mis planillas</a>
+      <a href="#/perfil" data-r="perfil">Mi perfil</a>
+      <a href="#/admin/planillas" data-r="admin" class="solo-admin hidden">RRHH</a>
+      <button class="btn" id="btn-salir">Salir</button>
+    </nav>
+  </header>
+  <main id="vista"></main>
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 # Plataforma de Gestión de Facturas
 
+> En la carpeta [`movilidad/`](movilidad/README.md) está la **Plataforma de Planillas de Movilidad** (multiusuario, con firma y correlativo por usuario), que es independiente de esta.
+
 Aplicación web para llevar el control de tus **facturas emitidas**. Lee automáticamente los
 PDF / XML / ZIP que se guardan en tu carpeta **"Facturas Repositorio" de OneDrive** y mantiene
 actualizado un panel con lo facturado, cobrado, por cobrar y vencido.
