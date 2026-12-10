@@ -35,7 +35,13 @@ async function api(path, { method = "GET", json, form } = {}) {
   const data = tipo.includes("json") ? await r.json() : r;
   if (!r.ok) {
     let msg = data?.detail ?? `Error ${r.status}`;
-    if (Array.isArray(msg)) msg = msg.map(e => `${(e.loc || []).slice(1).join(" › ")}: ${e.msg}`).join(" · ");
+    if (Array.isArray(msg)) msg = msg.map(e => {
+      const campo = { dni: "D.N.I.", nombres: "Apellidos y nombres", tipo_planilla: "Tipo de planilla", ceco: "CECO",
+        empresa_id: "Empresa", fecha_emision: "Fecha de emisión", usuario: "Usuario", password: "Contraseña",
+        fecha: "Fecha", monto: "Importe" }[(e.loc || []).at(-1)] || (e.loc || []).slice(1).join(" › ");
+      const txt = e.type === "missing" ? "es obligatorio" : e.msg;
+      return `${campo}: ${txt}`;
+    }).join(" · ") + (/missing/.test(JSON.stringify(data.detail)) ? " (si acabas de actualizar la plataforma, recarga la página con Ctrl+F5)" : "");
     throw new Error(msg);
   }
   return data;

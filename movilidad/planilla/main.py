@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
@@ -44,6 +44,8 @@ async def proteccion_csrf(request: Request, call_next):
     resp = await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -707,6 +709,14 @@ def admin_ajustes(datos: AjustesIn, _a: Usuario = Depends(solo_admin), db: Sessi
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+def _version_estaticos() -> str:
+    """Cambia cada vez que se actualizan app.js o styles.css: obliga al navegador a usar la versión nueva."""
+    return str(int(max((STATIC / f).stat().st_mtime for f in ("app.js", "styles.css"))))
+
+
 @app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    v = _version_estaticos()
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = html.replace("/static/app.js", f"/static/app.js?v={v}").replace("/static/styles.css", f"/static/styles.css?v={v}")
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache, no-store"})
