@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write  # para publicar el .exe en "Releases"
 
 jobs:
   windows-exe:
@@ -64,3 +64,12 @@ jobs:
           name: PlanillasMovilidad-Windows
           path: movilidad/paquete/
           retention-days: 90
+
+      - name: Publicar en Releases (enlace de descarga fijo)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete planillas-movilidad --yes --cleanup-tag 2>$null
+          $notas = "Programa para Windows. Descarga PlanillasMovilidad.exe, cópialo a una carpeta propia y dale doble clic. Instrucciones en LEEME.txt. Versión generada desde $env:GITHUB_REF_NAME ($($env:GITHUB_SHA.Substring(0,7)))."
+          gh release create planillas-movilidad paquete/PlanillasMovilidad.exe paquete/LEEME.txt --title "Planillas de Movilidad para Windows" --notes $notas --target $env:GITHUB_SHA

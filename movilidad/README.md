@@ -15,7 +15,7 @@ DNI - número de 6 dígitos      →      42014716-000001
 Versión **individual**: una sola persona la usa en su PC, **sin instalar Python** y sin inicio de sesión.
 Solo se abre en ese equipo (nadie más de la red puede entrar).
 
-**Descargar:** en GitHub → pestaña **Actions** → *Generar PlanillasMovilidad.exe* → la ejecución más reciente
+**Descargar:** en GitHub → **Releases** → *Planillas de Movilidad para Windows* → `PlanillasMovilidad.exe`. También en la pestaña **Actions** → *Generar PlanillasMovilidad.exe* → la ejecución más reciente
 (en verde) → sección **Artifacts** → `PlanillasMovilidad-Windows` (un .zip con el `.exe` y `LEEME.txt`).
 Se genera solo cada vez que cambia la carpeta `movilidad/`.
 
