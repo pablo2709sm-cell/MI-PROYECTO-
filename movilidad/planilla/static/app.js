@@ -159,7 +159,7 @@ async function vLogin() {
   const pintar = () => {
     vista.innerHTML = `
     <div class="card login">
-      <div class="brand" style="margin-bottom:14px"><div class="logo">M</div>
+      <div class="brand" style="margin-bottom:14px"><img class="logo" src="/static/icono.png" alt="">
         <div><h1>Planillas de Movilidad</h1><p class="muted small">DS 159-2007-EF · Art. 37 inc. a1) LIR</p></div></div>
       ${est.registro_abierto && est.hay_usuarios ? `<div class="tabs">
         <a href="#" data-m="ingresar" class="${modo === "ingresar" ? "activo" : ""}">Ingresar</a>
